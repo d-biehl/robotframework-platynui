@@ -40,8 +40,8 @@ The highlight surface SHALL accept no pointer or touch input, SHALL never take k
 
 #### Scenario: A click goes through a highlight
 
-- **GIVEN** the egui test app in the compositor acceptance lane, with its button highlighted for 10 s
-- **WHEN** the button is clicked by its accessible element while the highlight is shown
+- **GIVEN** the egui test app in the compositor acceptance lane, and a highlight shown for 10 s whose frame edge runs across its button
+- **WHEN** the button is clicked where the frame edge runs across it
 - **THEN** the button's click counter SHALL increase
 
 Verified in the compositor acceptance lane, against the real compositor.

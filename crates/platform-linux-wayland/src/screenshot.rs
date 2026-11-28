@@ -2,7 +2,7 @@
 //!
 //! There is no single unprivileged "capture the screen" API across Wayland
 //! compositors, so this provider routes on the *detected* compositor — the same
-//! gate `highlight` and `window_manager` use (see [`crate::capabilities`]),
+//! gate `window_manager` uses (see [`crate::capabilities`]),
 //! never the mere presence of the control socket (which could be a forwarded or
 //! orphaned socket from a foreign compositor):
 //!
@@ -29,7 +29,7 @@ impl ScreenshotProvider for WaylandScreenshot {
         // Only our own compositor serves screenshots over the control socket. Gate on the
         // detected compositor rather than the socket's presence (a foreign compositor never
         // creates it; a forwarded/orphaned one would be a false positive) — same check as
-        // highlight and window_manager. Phase 1b (see `dev-docs/platform-linux-wayland.md` §5) will
+        // window_manager. Phase 1b (see `dev-docs/platform-linux-wayland.md` §5) will
         // replace this refusal with `ext-image-copy-capture-v1`, `wlr-screencopy` or the
         // `xdg-desktop-portal` Screenshot, selected per compositor.
         let compositor = crate::connection::compositor_type();

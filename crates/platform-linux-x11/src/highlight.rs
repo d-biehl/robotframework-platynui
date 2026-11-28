@@ -1,5 +1,7 @@
 use crate::x11util::connect_raw;
-use platynui_core::platform::{HighlightProvider, HighlightRequest, PlatformError};
+use platynui_core::platform::{
+    FRAME_GAP, FRAME_THICKNESS, HighlightProvider, HighlightRequest, PlatformError, expand_rect, frame_segments,
+};
 use platynui_core::types::Rect;
 use std::sync::mpsc::{Receiver, Sender};
 use std::thread::{self, JoinHandle};
@@ -133,7 +135,8 @@ impl OverlayThread {
                         continue;
                     }
                     // Match Windows style: expand by 1px gap with 3px frame and clamp to desktop bounds if present
-                    let expanded: Vec<Rect> = rects.iter().map(|r| expand_rect(r, 3, 1)).collect();
+                    let expanded: Vec<Rect> =
+                        rects.iter().map(|r| expand_rect(r, FRAME_THICKNESS, FRAME_GAP)).collect();
                     let bounds = root_bounds(&conn, root);
                     let mut clamped_pairs: Vec<(Rect, Rect)> = Vec::new();
                     for r in &expanded {
@@ -154,12 +157,12 @@ impl OverlayThread {
                         continue;
                     }
 
-                    let frame_rects = frame_segments(&clamped_pairs, 3);
+                    let frame_rects = frame_segments(&clamped_pairs, FRAME_THICKNESS);
 
                     let frame_rects = if frame_rects.len() > MAX_OVERLAY_WINDOWS {
                         // Re-generate with solid edges only (4 windows).
                         let solid_pairs: Vec<(Rect, Rect)> = clamped_pairs.iter().map(|(_, c)| (*c, *c)).collect();
-                        frame_segments(&solid_pairs, 3)
+                        frame_segments(&solid_pairs, FRAME_THICKNESS)
                     } else {
                         frame_rects
                     };
@@ -289,91 +292,4 @@ fn intersect_rect(a: &Rect, b: &Rect) -> Option<Rect> {
     let w = right - left;
     let h = bottom - top;
     if w > 0.0 && h > 0.0 { Some(Rect::new(left, top, w, h)) } else { None }
-}
-
-fn expand_rect(r: &Rect, thickness: i32, gap: i32) -> Rect {
-    let t = f64::from(thickness);
-    let g = f64::from(gap);
-    Rect::new(r.x() - (t + g), r.y() - (t + g), r.width() + 2.0 * (t + g), r.height() + 2.0 * (t + g))
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum LineStyle {
-    Solid,
-    Dashed,
-}
-
-struct EdgeStyles {
-    top: LineStyle,
-    right: LineStyle,
-    bottom: LineStyle,
-    left: LineStyle,
-}
-
-fn edge_styles(expanded: &Rect, clamped: &Rect) -> EdgeStyles {
-    let left_clipped = clamped.x() > expanded.x();
-    let right_clipped = clamped.right() < expanded.right();
-    let top_clipped = clamped.y() > expanded.y();
-    let bottom_clipped = clamped.bottom() < expanded.bottom();
-    EdgeStyles {
-        top: if top_clipped { LineStyle::Dashed } else { LineStyle::Solid },
-        right: if right_clipped { LineStyle::Dashed } else { LineStyle::Solid },
-        bottom: if bottom_clipped { LineStyle::Dashed } else { LineStyle::Solid },
-        left: if left_clipped { LineStyle::Dashed } else { LineStyle::Solid },
-    }
-}
-
-fn frame_segments(pairs: &[(Rect, Rect)], thickness: i32) -> Vec<Rect> {
-    const DASH_LEN: f64 = 8.0;
-    const GAP_LEN: f64 = 4.0;
-
-    fn push_hline(result: &mut Vec<Rect>, x_start: f64, x_end: f64, y: f64, t: f64, style: LineStyle) {
-        if style == LineStyle::Solid {
-            result.push(Rect::new(x_start, y, x_end - x_start, t));
-            return;
-        }
-        let mut x = x_start;
-        while x < x_end {
-            let len = (x_end - x).min(DASH_LEN);
-            result.push(Rect::new(x, y, len, t));
-            x += DASH_LEN + GAP_LEN;
-        }
-    }
-
-    fn push_vline(result: &mut Vec<Rect>, y_start: f64, y_end: f64, x: f64, t: f64, style: LineStyle) {
-        if style == LineStyle::Solid {
-            result.push(Rect::new(x, y_start, t, y_end - y_start));
-            return;
-        }
-        let mut y = y_start;
-        while y < y_end {
-            let len = (y_end - y).min(DASH_LEN);
-            result.push(Rect::new(x, y, t, len));
-            y += DASH_LEN + GAP_LEN;
-        }
-    }
-
-    let mut result = Vec::new();
-    for (expanded, clamped) in pairs {
-        let t = f64::from(thickness);
-        let x0 = clamped.x();
-        let y0 = clamped.y();
-        let w = clamped.width();
-        let h = clamped.height();
-        if w <= 0.0 || h <= 0.0 {
-            continue;
-        }
-
-        let styles = edge_styles(expanded, clamped);
-
-        // Top
-        push_hline(&mut result, x0, x0 + w, y0, t, styles.top);
-        // Bottom
-        push_hline(&mut result, x0, x0 + w, y0 + h - t, t, styles.bottom);
-        // Left
-        push_vline(&mut result, y0, y0 + h, x0, t, styles.left);
-        // Right
-        push_vline(&mut result, y0, y0 + h, x0 + w - t, t, styles.right);
-    }
-    result
 }

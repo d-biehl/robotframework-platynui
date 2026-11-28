@@ -12,7 +12,7 @@ mod window_manager;
 pub use desktop::{DesktopInfo, DesktopInfoProvider, MonitorInfo};
 pub use error::PlatformError;
 pub use factory::{PlatformBundle, PlatformFactory, PlatformFactoryRegistration, platform_factories};
-pub use highlight::{HighlightProvider, HighlightRequest};
+pub use highlight::{FRAME_GAP, FRAME_THICKNESS, HighlightProvider, HighlightRequest, expand_rect, frame_segments};
 pub use java::{JavaClassification, JavaClassifier, JavaToolkit};
 pub use keyboard::{
     KeyCode, KeyCodeError, KeyState, KeyboardDevice, KeyboardError, KeyboardEvent, KeyboardOverrides, KeyboardProfile,

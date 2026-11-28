@@ -15,7 +15,8 @@
 //! with the session environment and the Wayland socket's peer process as
 //! fallbacks, so the identification holds when the compositor's process is not
 //! visible (see [`capabilities`]) — and selects appropriate backends (EIS vs
-//! Portal for input, Layer-Shell vs D-Bus for highlights, etc.).
+//! Portal for input, etc.). Highlights need no identification: they are drawn
+//! through the layer shell wherever the compositor offers it (see [`highlight`]).
 
 #[cfg(target_os = "linux")]
 pub mod capabilities;
@@ -123,7 +124,7 @@ pub fn create_wayland_bundle(
         pointer: Arc::new(crate::pointer::WaylandPointerDevice) as Arc<dyn PointerDevice>,
         keyboard: Arc::new(crate::keyboard::WaylandKeyboardDevice) as Arc<dyn KeyboardDevice>,
         screenshot: Arc::new(crate::screenshot::WaylandScreenshot) as Arc<dyn ScreenshotProvider>,
-        highlight: Arc::new(crate::highlight::WaylandHighlightProvider) as Arc<dyn HighlightProvider>,
+        highlight: Arc::new(crate::highlight::WaylandHighlightProvider::new()) as Arc<dyn HighlightProvider>,
         window_manager: Arc::new(crate::window_manager::WaylandWindowManager) as Arc<dyn WindowManager>,
         desktop_info: Arc::new(crate::desktop::WaylandDesktopInfo) as Arc<dyn DesktopInfoProvider>,
         java_classifier: None,

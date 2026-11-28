@@ -1,6 +1,6 @@
 # Platform Linux Wayland – Feasibility Study
 
-> **Status:** Phase 1 complete (input injection on all compositor families); Phase 1b (screenshots, window management for general compositors) not started — window management, highlights, and screenshots currently work only against the custom PlatynUI compositor via control-socket IPC
+> **Status:** Phase 1 complete (input injection on all compositor families); Phase 1b (screenshots, window management for general compositors) not started — window management and screenshots currently work only against the custom PlatynUI compositor via control-socket IPC; highlights are drawn through `wlr-layer-shell` on every compositor that offers it (§7.3)
 > **Date:** 2026-02-26 (initial), 2026-06-23 (last updated)
 > **Crate:** `crates/platform-linux-wayland`
 
@@ -375,15 +375,23 @@ The KWin, niri and cosmic-comp entries were checked against the protocol interfa
 
 An `ext-` successor to wlr-layer-shell has been proposed for wayland-protocols, but it is **not part of wayland-protocols** (not in 1.50), and none of the compositors above exposes it: KWin 6.8, niri 26.04 and cosmic-comp 1.11 all offer only `zwlr_layer_shell_v1`. There is therefore nothing to implement against today; `wlr-layer-shell-unstable-v1` is the de-facto standard on every compositor that has a layer shell at all.
 
-### 7.3. Recommendation
+### 7.3. How PlatynUI draws highlights
 
-Use **wlr-layer-shell** on every compositor that offers it (wlroots-based, KWin, niri, cosmic-comp), and fall back to a separate Wayland client window (less ideal) for Mutter/GNOME.
+The Wayland backend draws a highlight itself, as a client of the compositor, on the **overlay layer of `wlr-layer-shell`**. This works the same on every compositor that offers `zwlr_layer_shell_v1` — wlroots-based compositors, KWin, niri, cosmic-comp and the PlatynUI compositor — and needs no compositor-specific IPC. The implementation is `crates/platform-linux-wayland/src/highlight.rs` with its overlay thread in `highlight/overlay.rs`.
 
-**Limitation:** Without global window coordinates, placing a highlight overlay at the correct screen position requires knowing the target window's screen-space bounds — which no standard Wayland protocol provides. Sources for them:
-- Compositor IPC for window geometry (KWin, Sway, Hyprland, niri — see §6.2).
-- cosmic-comp's `zcosmic_toplevel_info_v1` geometry event.
-- Use `ext-image-copy-capture` to screenshot + AT-SPI window-relative coords to compute overlay position.
-- Accept the limitation and only highlight within the captured screenshot image (software overlay).
+**The overlay thread.** The first highlight a runtime draws starts a background thread with its own Wayland connection, as the X11 backend does with its own X connection. The thread binds `wl_compositor`, `wl_shm`, `zwlr_layer_shell_v1` and the outputs (with `zxdg_output_v1` for their logical positions). Each highlight or clear is a command the caller sends and then waits for: the thread answers only after the compositor has processed the new state, so a missing protocol, a lost connection or a refused surface reaches the caller as an error instead of disappearing in the thread. Between commands the thread answers configure events and ends a highlight whose duration has passed.
+
+**One surface per frame edge.** Every edge of a frame gets its own layer surface on the overlay layer, on each output it reaches, just as large as the edge's part there. The surface is anchored to the output's top-left corner and placed by its margins. Its exclusive zone of `-1` makes the protocol measure those margins from the output's edges, so panels neither move it nor are moved by it. It takes no keyboard focus and has an empty input region, so clicks go through to the windows beneath, even where the frame runs across a control. Its buffer is a transparent `ARGB8888` `wl_shm` buffer of the edge's size with the frame's pixels drawn in; where the edge is dashed, the dashes are in the same buffer. A buffer therefore never holds the frame's transparent inside: a frame around a full-HD window takes about 70 KB, where one surface over the whole output would take 8 MB. A rectangle that spans two outputs is cut at their shared edge and continues on the neighbour, so it is framed without a gap.
+
+**The frame.** The frame is the one X11 and Windows draw: red, 3 px wide, 1 px outside the rectangle, dashed along an edge the desktop boundary cuts off. Its geometry (`expand_rect`, `frame_segments`) lives in `platynui-core` and is shared with the X11 backend; the PlatynUI compositor's own `show_highlight` overlay draws the same shape, but the platform no longer uses that command.
+
+**Lifetime.** A new highlight replaces the one shown before, clearing removes it at once, and a highlight disappears after its duration. The surfaces belong to the runtime's connection: when the runtime ends, the connection closes and the compositor removes them. For the same reason a runtime can clear only its own highlight — `platynui-cli highlight --clear` in a new process has nothing to clear, as on X11.
+
+**Mutter.** GNOME's Mutter offers no layer shell, and no other protocol lets a client draw above all windows. A highlight there fails with an unavailable error that names `zwlr_layer_shell_v1` and the compositor; clearing still succeeds, because nothing is shown afterwards.
+
+**Scaled outputs.** The buffers are drawn at logical size and scaled by the compositor, so on fractional or HiDPI scales the frame may look soft. `wp_viewporter` or `wp_fractional_scale_v1` can sharpen it later without changing its behaviour.
+
+**Placing it on an element.** The overlay frames whatever desktop rectangle it is given. Framing an element in the right place needs the element's screen bounds, which on Wayland depend on knowing its window's position — compositor IPC for KWin, Sway, Hyprland and niri (§6.2), or cosmic-comp's `zcosmic_toplevel_info_v1` geometry event.
 
 ---
 
@@ -605,7 +613,7 @@ CI testing should prioritize the compositors that PlatynUI's users actually run:
 
 | Crate | Purpose | Link |
 |---|---|---|
-| [`tiny-skia`](https://crates.io/crates/tiny-skia) | CPU-based 2D rendering (draw rectangles into SHM buffer) | [Docs](https://docs.rs/tiny-skia) |
+| [`tiny-skia`](https://crates.io/crates/tiny-skia) | CPU-based 2D rendering (draw rectangles into SHM buffer). Used by the PlatynUI compositor; the platform's highlight overlay does not need it, because its frame is a few axis-aligned rectangles filled directly into the buffer (§7.3) | [Docs](https://docs.rs/tiny-skia) |
 | [`softbuffer`](https://crates.io/crates/softbuffer) | Software-rendered frame buffer display. **Not currently used in any crate — reference only** | [Docs](https://docs.rs/softbuffer) |
 
 ### 12.5. Diagnostic & Development Tools (CLI)
@@ -699,7 +707,7 @@ AT-SPI provides no direct attribute indicating whether an application uses Wayla
 
 The compositor identification is decided once per initialization and every capability gate reads it. It must not depend on the compositor's process being visible to the runtime: in a sidecar deployment the runtime runs in another PID namespace than the compositor, the kernel reports the Wayland socket's peer as process `0`, and nothing under `/proc` names the compositor. The evidence is therefore weighed in this order:
 
-1. **Control-socket handshake.** The backend sends one `status` request over the compositor's control socket (`PLATYNUI_CONTROL_SOCKET`, else `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY.control`) with a short timeout of its own. The PlatynUI compositor answers with `"compositor": "platynui"` (see `apps/wayland-compositor/docs/ipc-protocol.md`). Because window management, screenshots, highlighting and popup geometry all run over that socket, an identification by handshake is also proof that those capabilities can work. An answer without the marker, a missing path, a refused connection or a timeout decides nothing and leaves the decision to the next step.
+1. **Control-socket handshake.** The backend sends one `status` request over the compositor's control socket (`PLATYNUI_CONTROL_SOCKET`, else `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY.control`) with a short timeout of its own. The PlatynUI compositor answers with `"compositor": "platynui"` (see `apps/wayland-compositor/docs/ipc-protocol.md`). Because window management, screenshots and popup geometry all run over that socket, an identification by handshake is also proof that those capabilities can work. An answer without the marker, a missing path, a refused connection or a timeout decides nothing and leaves the decision to the next step.
 2. **Session environment.** `XDG_CURRENT_DESKTOP=platynui` (set by `scripts/startcompositor.sh`) marks a PlatynUI session. A session identified only this way, whose control socket does not answer, is still PlatynUI: every capability that needs the socket fails with an error naming the socket path instead of falling back to foreign-compositor behaviour.
 3. **Peer process.** `SO_PEERCRED` on the Wayland socket plus `/proc/<pid>/exe` name the compositor binary. This is how Mutter, KWin, sway and Hyprland are told apart when no desktop variable says so, and it still identifies a PlatynUI compositor started with `--no-control-socket` when its process is visible. A peer that is not visible is "no evidence", never "not PlatynUI".
 4. **Desktop heuristic.** `XDG_CURRENT_DESKTOP` naming GNOME, KDE/Plasma, Hyprland or sway.
@@ -774,7 +782,7 @@ This would allow a single platform registration that handles both X11 and Waylan
 | `WindowManager` (KWin IPC) | Window bounds/move/resize via KWin D-Bus scripting API (see §6.2) | M |
 | `WindowManager` (Sway IPC) | Window bounds/move/resize via i3 IPC socket (see §6.2) | M |
 | `WindowManager` (Hyprland IPC) | Window bounds/move/resize via hyprctl socket (see §6.2) | S |
-| `HighlightProvider` | ✅ Partially implemented (`WaylandHighlightProvider`): highlights/clears via control-socket IPC on the custom PlatynUI compositor; other compositors return silently. Still to do: `wlr-layer-shell` for KWin, wlroots-based, niri and cosmic-comp + `tiny-skia` rendering | M |
+| `HighlightProvider` | ✅ Implemented (`WaylandHighlightProvider`): one overlay-layer surface of `wlr-layer-shell` per frame edge and output, drawn into a small `wl_shm` buffer, on every compositor that offers the protocol, the PlatynUI compositor included (§7.3). Mutter has no layer shell and reports the highlight as unavailable | M |
 | `ScreenshotProvider` (legacy) | `wlr-screencopy` fallback for older wlroots (<0.19) | S |
 | CI setup (KWin) | KWin headless testing | M |
 

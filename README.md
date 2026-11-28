@@ -135,7 +135,7 @@ To report a problem, attach the `output.xml` of a run with these settings. Do no
 | Mouse and keyboard | ✅ | ✅ | ⚠️ depends on the desktop | ✅ | ❌ |
 | Screen and monitor information | ✅ | ✅ | ⚠️ partial | ✅ | ❌ |
 | Screenshots | ✅ | ✅ | ❌ planned | ✅ | ❌ |
-| Highlighting | ✅ | ✅ | ❌ | ✅ | ❌ |
+| Highlighting | ✅ | ✅ | ⚠️ not on GNOME | ✅ | ❌ |
 | Window control | ✅ | ⚠️ partial | ❌ | ✅ | ❌ |
 | Inspector | ✅ | ✅ | ⚠️ tree and queries only | ✅ | ❌ |
 | Inspector live picker | ✅ | ✅ | ❌ | ✅ | ❌ |

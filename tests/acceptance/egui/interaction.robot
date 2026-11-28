@@ -41,6 +41,28 @@ Highlight Does Not Error
     ${win}=    BM.Query    .    only_first=${True}
     BM.Highlight    ${win}    duration=0.5
 
+A Click Goes Through A Highlight
+    [Documentation]    A highlight takes no input: a click on the outline, where it runs across a
+    ...    button, reaches the button beneath it, and its counter counts it. A frame's left edge lies
+    ...    1 to 4 px left of its rectangle, so a rectangle starting 2 px right of the click point runs
+    ...    that edge across it.
+    ${before}=    Get Click Count
+    ${button}=    BM.Get Attribute Value    .//*[@Id="btn-click-me"]    Bounds
+    VAR    ${x}    ${{ $button.width / 2 }}
+    VAR    ${y}    ${{ $button.height / 2 }}
+    BM.Highlight    rect=${{ ($button.x + $x + 2, $button.y, 40, $button.height) }}    duration=10
+    BM.Pointer Click    .//*[@Id="btn-click-me"]    x=${x}    y=${y}
+    BM.Wait Until Query    .//*[@Id="status-clicks"]/@Name    ==    Clicks: ${{ $before + 1 }}
+    ...    assertion_message=the click did not reach the highlighted button
+
+Typing Reaches The Focused Field While Its Window Is Highlighted
+    [Documentation]    A highlight never takes the keyboard focus: the field focused before the window
+    ...    is highlighted still receives the text typed afterwards.
+    BM.Focus    .//*[@Id="input-notes"]
+    BM.Highlight    .    duration=10
+    BM.Keyboard Type    ${None}    through-a-highlight
+    BM.Wait Until Attribute Value    .//*[@Id="input-notes"]    control:Text    contains    through-a-highlight
+
 A Selector Stops Matching An Element That No Longer Fits It
     [Documentation]    The status label keeps its identity across a click — stable ``@Id``, and the
     ...    element stays alive and valid — but its ``@Name`` carries the count, so a selector keyed on

@@ -190,8 +190,9 @@ fn a_sidecar_identifies_the_compositor_and_reads_window_positions() {
 
 /// Spec: *An identified session with an unusable control channel fails by
 /// name*, and *A top-level window whose window manager is unusable keeps its
-/// fallback bounds and is reported*. Measured before the fix: the highlight
-/// reported success, the other operations blamed an unknown compositor.
+/// fallback bounds and is reported*. Measured before the fix: the operations
+/// blamed an unknown compositor. The highlight is drawn over the Wayland
+/// connection, not the control socket, so it succeeds in this session.
 #[test]
 #[ignore = "needs unprivileged user namespaces; run with `just test-wayland-pidns`"]
 fn an_identified_session_with_an_unusable_control_socket_fails_by_name() {
@@ -216,14 +217,15 @@ fn an_identified_session_with_an_unusable_control_socket_fails_by_name() {
     assert!(info.stderr.contains("basis=environment"), "{info}");
     assert!(info.stderr.contains(&dead), "the identification record names the control socket\n{info}");
 
-    // `window` reports per-window results and exits 0 either way; the others
-    // fail the command.
+    // `window` reports per-window results and exits 0 either way; `screenshot`
+    // fails the command.
     let window = &steps["window"];
     assert!(window.stdout.contains("Failed:") && !window.stdout.contains("applied"), "`window` must fail\n{window}");
-    for name in ["screenshot", "highlight"] {
-        assert_ne!(steps[name].code, 0, "`{name}` must fail\n{}", steps[name]);
-    }
-    for name in ["window", "screenshot", "highlight"] {
+    assert_ne!(steps["screenshot"].code, 0, "`screenshot` must fail\n{}", steps["screenshot"]);
+    let highlight = &steps["highlight"];
+    assert_eq!(highlight.code, 0, "the highlight needs no control socket\n{highlight}");
+    assert!(highlight.stdout.contains("Highlighted 1 region(s)"), "{highlight}");
+    for name in ["window", "screenshot"] {
         let step = &steps[name];
         let output = format!("{}{}", step.stdout, step.stderr);
         assert!(output.contains(&dead), "`{name}` names the control socket\n{step}");

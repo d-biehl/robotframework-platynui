@@ -38,17 +38,21 @@ On that connection the thread binds:
 `highlight()` and `clear()` send it a command and wait for its acknowledgement. A failure (no layer shell, a lost connection) therefore reaches the caller as an error, and a surface error does not vanish in the thread. Availability is decided from the bound globals, not from the compositor's identity.
 - *Rejected:* drawing on the caller's thread. The surfaces must be kept and redrawn after the call returns, for the duration, and replaced by later calls.
 
-### D2 — One full-output surface per output the highlight reaches
+### D2 — One surface per frame edge and output
 
-For every output that an expanded rectangle intersects, the thread creates a layer surface with:
+Every frame edge gets one layer surface on each output it reaches, just as large as the edge's part on that output. Each surface has:
 - the overlay layer and the namespace `platynui-highlight`;
-- anchors on all four edges, so the surface covers the output and its coordinates are the output's logical coordinates;
-- exclusive zone `-1`, so other surfaces' zones do not shift it;
+- an anchor at the output's top-left corner, a size of its own, and margins that place it;
+- exclusive zone `-1`, so the margins are measured from the output's edges and other surfaces' zones do not shift it;
 - no keyboard interactivity, and an empty input region.
 
-The buffer is a transparent `ARGB8888` `wl_shm` buffer in the output's logical size, with the frame segments of all rectangles drawn in red. Segments are translated from desktop to output coordinates by subtracting the output's logical position. A segment that crosses an output edge is cut there and continues on the neighbour, so a rectangle across two outputs is framed without a gap.
-- *Rejected:* one small surface per rectangle, positioned with margins. A frame across outputs would need several surfaces anyway, and margins are measured from the anchored edges, which makes the position depend on how each compositor applies them.
+Each buffer is a transparent `ARGB8888` `wl_shm` buffer of the strip's size, with the frame's pixels inside that strip drawn in red; at corners the strips overlap, and both draw the corner. Segments are translated from desktop to output coordinates by subtracting the output's logical position. A strip that crosses an output edge is cut there and continues on the neighbour, so a rectangle across two outputs is framed without a gap. A buffer therefore only ever holds an edge, about 6 KB for a frame around a 200×50 element and about 70 KB for one around a full-HD window.
+- *Rejected:* one surface over the whole output, anchored to all four edges. It needs no margins, but its buffer is as large as the output (8 MB at 1920×1080, 33 MB at 3840×2160), almost all of it transparent, and the compositor keeps a texture of the same size.
+- *Rejected:* one surface per frame, as large as the frame. Its buffer still holds the frame's transparent inside, which for a frame around a window is as large as the window.
+- *Rejected:* a single-pixel buffer (`wp_single_pixel_buffer_v1`) stretched with `wp_viewporter`. It needs two more protocols on every compositor for a saving that no longer matters.
 - *Rejected:* `tiny-skia` for drawing. Axis-aligned filled rectangles are a few loops over the buffer.
+
+Margins with exclusive zone `-1` are measured from the output's edges by the protocol, and wlroots, KWin and smithay (and with it niri and cosmic-comp) apply them so; checked with pixels on the PlatynUI compositor and on sway 1.12.
 
 ### D3 — The frame geometry moves into `platynui-core`
 
@@ -61,10 +65,13 @@ The buffer is a transparent `ARGB8888` `wl_shm` buffer in the output's logical s
 - **Duration.** The thread keeps a deadline for it and destroys all surfaces when it passes, unless a newer highlight replaced it.
 - **Clearing.** `clear()` destroys all surfaces at once, and always succeeds: when the overlay thread never started or no layer shell exists, there is nothing to clear.
 - **Lifetime.** When the runtime ends, the connection closes and the compositor removes the surfaces, so a highlight never outlives its runtime.
+- **Ownership.** The surfaces belong to the runtime's connection, so only that runtime can replace or clear them, as on X11. Under the PlatynUI compositor, `platynui-cli highlight --clear` in a new process used to clear another process's frame through the control socket; it now has nothing to clear there.
 
 ### D5 — The platform stops calling `show_highlight`
 
 `WaylandHighlightProvider` no longer reads the compositor type and no longer calls the control socket. The compositor's `show_highlight` and `clear_highlight` stay for `platynui-wayland-compositor-ctl` and other clients. The identification-based gate for highlights in `capabilities.rs` goes away. The protocol gate replaces it with the same error shape: unavailable, naming the capability and the compositor.
+
+Because the highlight no longer needs the control channel, a session identified as PlatynUI whose control socket is unusable now draws highlights instead of failing them. The `wayland-compositor-detection` scenario for that session drops the highlight from the operations that fail by name, and the PID-namespace test expects the highlight to succeed.
 
 ### D6 — How it is tested
 
@@ -73,15 +80,17 @@ The buffer is a transparent `ARGB8888` `wl_shm` buffer in the output's logical s
   - the desktop-to-output mapping, including the cut at a shared edge;
   - the availability decision over a list of globals.
 - **Integration test in the platform crate:**
-  - starts a headless PlatynUI compositor with two outputs through the existing harness pattern (`tests/pidns_tests.rs`, `scripts/wayland-sidecar-harness.sh`);
-  - highlights through the CLI and captures through the CLI's screenshot command;
-  - checks frame pixels for the spec's rectangles, their absence after the duration and after clearing, and the replacement.
+  - starts a headless PlatynUI compositor with two outputs directly, not through the sidecar harness, which needs unprivileged user namespaces and therefore only runs on request;
+  - runs its own test binary as the compositor's child program (`--exit-with-child`), so the child inherits the ready session's environment;
+  - the child builds the Wayland platform bundle in-process, highlights, replaces and clears through its highlight provider, and captures through its screenshot provider. One process is needed because a highlight belongs to the runtime that drew it (D4), so separate CLI invocations could neither replace nor clear it;
+  - checks frame pixels for the spec's rectangles, their absence after the duration and after clearing, and the replacement;
+  - the outer test checks the compositor's exit code and that its log shows a layer surface mapped in the `platynui-highlight` namespace. The compositor does not log control commands, so this is the evidence that a client surface drew the frame and not the compositor's own overlay.
 - **Compositor-lane acceptance tests (egui):** a click through a highlighted button, and typing into a focused field while its window is highlighted.
 
 ## Risks / Trade-offs
 
-- **[A buffer per output costs memory while a highlight is shown]** (8 MB at 1920×1080, 33 MB at 3840×2160) → It exists only while a highlight is shown and is released on clear or when the duration passes.
-- **[On scaled outputs the frame is drawn at logical size and scaled by the compositor, so it may look soft]** → It is a highlight, not a measurement. `wp_viewporter` or `wp_fractional_scale_v1` can sharpen it later without changing behavior.
+- **[A highlight of many rectangles makes many surfaces]** (four per rectangle and output) → Each is tiny, and they exist only while the highlight is shown.
+- **[On scaled outputs the strips are drawn at logical size and scaled by the compositor, so the frame may look soft]** → It is a highlight, not a measurement. `wp_viewporter` or `wp_fractional_scale_v1` can sharpen it later without changing behavior.
 - **[A compositor may restrict the overlay layer or reorder it]** → A refused surface surfaces as an error through D1's acknowledgement. KWin, niri and cosmic-comp accept overlay surfaces from ordinary clients (their panels and launchers use them).
 - **[Screenshots taken while a highlight is shown include the frame]** → This was already true with the compositor-drawn frame. Tests that compare screenshots clear first, as before.
 - **[The X11 refactor could change X11 frames]** → The moved functions keep their tests and constants, and the X11 lanes run unchanged.
