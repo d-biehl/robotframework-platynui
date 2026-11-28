@@ -21,15 +21,24 @@
 #                     inside the compositor's namespace and from the sibling one
 #
 # The command sees WAYLAND_DISPLAY, PLATYNUI_CONTROL_SOCKET and XDG_RUNTIME_DIR
-# pointing at the shared directory (plus AT_SPI_BUS_ADDRESS with --with-app),
-# and PLATYNUI_HARNESS_DIR naming a scratch directory it may write results to.
-# The harness exits with the command's exit status.
+# pointing at the shared directory, and PLATYNUI_HARNESS_DIR naming a scratch
+# directory it may write results to. The harness exits with the command's exit
+# status.
+#
+# With --with-app the command also sees AT_SPI_BUS_ADDRESS and the session bus
+# (DBUS_SESSION_BUS_ADDRESS). Accessibility is switched on in the command's
+# namespace, and the command starts once the app is on the bus: the egui app
+# registers only while org.a11y.Status.IsEnabled is true. at-spi2-core 2.62
+# switches that off again when the last assistive technology with event
+# listeners leaves, which every PlatynUI process does when it ends, so a
+# stand-in listener stays registered in that namespace for the whole run.
 #
 # Prerequisites, each of which fails the run with a message naming it: `unshare`
 # with unprivileged user namespaces (on distributions that restrict them, e.g.
 # stock Ubuntu 24.04: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`),
-# the built compositor, and with --with-app the built egui test app, `dbus-run-session`
-# and the AT-SPI binaries. Build them with
+# the built compositor, and with --with-app the built egui test app, `dbus-run-session`,
+# the AT-SPI binaries and PyGObject with libatspi's typelib (for the stand-in
+# listener). Build them with
 # `cargo build -p platynui-wayland-compositor -p platynui-test-app-egui`.
 set -euo pipefail
 
@@ -63,6 +72,8 @@ command -v unshare >/dev/null || missing "\`unshare\` is not installed (util-lin
 if [[ "$WITH_APP" -eq 1 ]]; then
   [[ -x "$TEST_APP" ]] || missing "the egui test app is not built ($TEST_APP); run \`cargo build -p platynui-test-app-egui\`"
   command -v dbus-run-session >/dev/null || missing "\`dbus-run-session\` is not installed"
+  python3 -c 'import gi; gi.require_version("Atspi", "2.0")' 2>/dev/null \
+    || missing "PyGObject with libatspi's typelib (gi, Atspi 2.0) is not installed"
 fi
 
 # A short path: the Wayland and bus sockets live in it.
@@ -99,6 +110,7 @@ if [[ "$WITH_APP" -eq 1 ]]; then
   export WAYLAND_DISPLAY="$SOCKET_NAME" XDG_SESSION_TYPE=wayland
   # shellcheck source=/dev/null
   source "$REPO/scripts/setup-atspi.sh" 2>>"$DIR/atspi.log"
+  echo "$DBUS_SESSION_BUS_ADDRESS" > "$DIR/session-bus-address"
   echo "$AT_SPI_BUS_ADDRESS" > "$DIR/a11y-address.partial" && mv "$DIR/a11y-address.partial" "$DIR/a11y-address"
   LIBGL_ALWAYS_SOFTWARE=1 "$TEST_APP" --app-id com.platynui.sidecar --title "Sidecar App" >"$DIR/app.log" 2>&1 &
 fi
@@ -127,7 +139,8 @@ if [[ ! -S "$DIR/rt/$SOCKET_NAME" || ! -S "$DIR/rt/$SOCKET_NAME.control" || ! -f
   exit 2
 fi
 if [[ "$WITH_APP" -eq 1 ]]; then
-  # Give the app time to map its window and register on the bus.
+  # Give the app time to map its window. It registers on the bus once the
+  # command's side has switched accessibility on; that side waits for it.
   for _ in $(seq 200); do
     [[ -s "$DIR/a11y-address" ]] && break
     sleep 0.05
@@ -162,13 +175,50 @@ SIDECAR_ENV=(
   PLATYNUI_HARNESS_DIR="$DIR/scratch"
 )
 if [[ "$WITH_APP" -eq 1 ]]; then
-  SIDECAR_ENV+=(AT_SPI_BUS_ADDRESS="$(cat "$DIR/a11y-address")")
+  SIDECAR_ENV+=(
+    AT_SPI_BUS_ADDRESS="$(cat "$DIR/a11y-address")"
+    DBUS_SESSION_BUS_ADDRESS="$(cat "$DIR/session-bus-address")"
+  )
 fi
 [[ -n "${RUST_LOG:-}" ]] && SIDECAR_ENV+=(RUST_LOG="$RUST_LOG")
 SIDECAR_ENV+=("${EXTRA_ENV[@]}")
 
+# The command's side. With the app: switch accessibility on in this namespace,
+# keep a stand-in listener registered so at-spi2-core does not switch it off
+# again between PlatynUI processes, and wait until the app is on the bus.
+cat > "$DIR/command-side.sh" <<'EOS'
+set -u
+REPO=$1; WITH_APP=$2; shift 2
+if [[ "$WITH_APP" -eq 1 ]]; then
+  if ! out=$("$REPO/scripts/linux-a11y-enable.sh" 2>&1); then
+    echo "prerequisite missing: accessibility could not be switched on: $out" >&2
+    exit 2
+  fi
+  python3 -c '
+import gi
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi
+Atspi.init()
+listener = Atspi.EventListener.new(lambda event: None)
+listener.register("object:children-changed")
+Atspi.event_main()
+' &
+  count=""
+  for _ in $(seq 200); do
+    count=$(gdbus call --address "$AT_SPI_BUS_ADDRESS" --dest org.a11y.atspi.Registry \
+      --object-path /org/a11y/atspi/accessible/root --method org.freedesktop.DBus.Properties.Get \
+      org.a11y.atspi.Accessible ChildCount 2>/dev/null)
+    [[ "$count" == *"<"[1-9]* ]] && break
+    sleep 0.05
+  done
+  [[ "$count" == *"<"[1-9]* ]] || { echo "prerequisite missing: the app never registered on the AT-SPI bus" >&2; exit 2; }
+fi
+# Not `exec`: this shell stays the namespace's init, so the listener ends with it.
+"$@"
+EOS
+
 set +e
-"${UNSHARE[@]}" env -i "${SIDECAR_ENV[@]}" "$@"
+"${UNSHARE[@]}" env -i "${SIDECAR_ENV[@]}" bash "$DIR/command-side.sh" "$REPO" "$WITH_APP" "$@"
 status=$?
 set -e
 exit $status

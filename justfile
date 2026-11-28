@@ -331,9 +331,10 @@ test-x11-pidns:
 
 # `unshare` with unprivileged user namespaces (on distributions that restrict
 # them, e.g. stock Ubuntu 24.04: `sudo sysctl -w
-# kernel.apparmor_restrict_unprivileged_userns=0`), `dbus-run-session` and the
-# AT-SPI binaries are HARD prerequisites — a missing one fails the run rather
-# than silently skipping the coverage. Drives scripts/wayland-sidecar-harness.sh.
+# kernel.apparmor_restrict_unprivileged_userns=0`), `dbus-run-session`, the
+# AT-SPI binaries and PyGObject with libatspi's typelib are HARD prerequisites —
+# a missing one fails the run rather than silently skipping the coverage. Drives
+# scripts/wayland-sidecar-harness.sh.
 # Local only and deliberately not part of `just test`.
 # Run the Wayland compositor identification checks from a sibling PID namespace
 [linux]
