@@ -1,13 +1,13 @@
 ## ADDED Requirements
 
-### Requirement: Reported positions are physical desktop pixels at every display scale
-Every position a provider reports — `control:Bounds`, `control:ActivationPoint`, and the geometry the window capability patterns operate on — SHALL be expressed in absolute desktop coordinates measured in **physical pixels**, and SHALL remain so when the display is scaled. A provider SHALL NOT report coordinates in a logical, DPI-independent or window-relative space, and SHALL NOT require the caller to apply a scale factor. Where a provider's underlying API answers in another space, the conversion is the **provider's** obligation and happens before the numbers leave it.
+### Requirement: Reported positions are absolute desktop coordinates in the platform's unit at every display scale
+Every position a provider reports — `control:Bounds`, `control:ActivationPoint`, and the geometry the window capability patterns operate on — SHALL be expressed in absolute desktop coordinates in the platform's desktop unit, and SHALL remain so when the display is scaled: **physical pixels** on Windows and X11, and the compositor's **logical layout** on Wayland (`wayland-desktop-coordinates`). A provider SHALL NOT report coordinates in another space — a DPI-independent one where the unit is physical, or a window-relative one anywhere — and SHALL NOT require the caller to apply a scale factor. Where a provider's underlying API answers in another space, the conversion is the **provider's** obligation and happens before the numbers leave it.
 
 This holds for every provider that surfaces geometry, whichever channel it uses: the platform's native accessibility provider, an out-of-process bridge, and an in-process agent alike. Two providers describing the same element SHALL report the same rectangle within the tolerance a caller can act on.
 
 #### Scenario: An element's reported rectangle matches where it really is
 - **WHEN** an element is inspected on a display scaled to 125 %, 150 % or 200 %
-- **THEN** its reported `Bounds` agrees with the rectangle the platform's own window/geometry API reports for the same element, to within a tolerance that does not exceed one physical pixel per edge plus any rounding the platform itself introduces
+- **THEN** its reported `Bounds` agrees with the rectangle the platform's own window/geometry API reports for the same element, to within a tolerance that does not exceed one unit of the platform's desktop coordinates per edge plus any rounding the platform itself introduces
 
 #### Scenario: The same element seen through two providers agrees
 - **WHEN** a Java window is served by the in-JVM agent while the Access Bridge and the native accessibility provider can also describe it
@@ -29,7 +29,7 @@ Pointer input driven from a reported position SHALL reach the element the positi
 - **THEN** the element returned is that element, or one of its descendants — never an unrelated sibling or the containing window
 
 ### Requirement: Monitors with different scale factors are handled per monitor
-On a desktop whose monitors carry different scale factors, coordinates SHALL be converted using the scale of the monitor the element is actually on, not a single desktop-wide factor. A provider SHALL NOT assume that the desktop's logical coordinate space is contiguous.
+On a desktop whose monitors carry different scale factors, coordinates SHALL be converted using the scale of the monitor the element is actually on, not a single desktop-wide factor. Where the unit is physical, a provider SHALL NOT assume that the desktop's logical coordinate space is contiguous. Where the platform's unit is logical, as on Wayland, the logical layout already spans all monitors and no per-monitor conversion applies.
 
 #### Scenario: An element on the secondary monitor
 - **WHEN** a window is moved to a monitor whose scale factor differs from the primary's, and its elements are re-read

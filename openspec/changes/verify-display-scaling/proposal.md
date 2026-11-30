@@ -1,6 +1,6 @@
 ## Why
 
-Every position PlatynUI reports — `Bounds`, `ActivationPoint`, window geometry — is absolute desktop coordinates in **physical pixels**, and pointer input aims at exactly those numbers. A systematic scale error is therefore the worst kind of defect this project can have: the tree still looks correct, every locator still matches, and every click lands somewhere else.
+Every position PlatynUI reports — `Bounds`, `ActivationPoint`, window geometry — is absolute desktop coordinates — on Windows, where this change measures, in **physical pixels** — and pointer input aims at exactly those numbers. A systematic scale error is therefore the worst kind of defect this project can have: the tree still looks correct, every locator still matches, and every click lands somewhere else.
 
 That contract has never been measured anywhere but at 100 %.
 
@@ -23,7 +23,7 @@ This change is extracted from `provider-java-swing`, whose task 1.3 could not cl
 
 ### New Capabilities
 
-- `desktop-coordinate-contract`: what "absolute desktop coordinates in physical pixels" obliges every provider to deliver, and that the obligation holds under display scaling and across monitors with different scale factors — including that a synthesized click at a reported activation point lands on the element it came from.
+- `desktop-coordinate-contract`: what "absolute desktop coordinates in the platform's unit" (physical pixels on Windows and X11, the compositor's logical layout on Wayland) obliges every provider to deliver, and that the obligation holds under display scaling and across monitors with different scale factors — including that a synthesized click at a reported activation point lands on the element it came from.
 
 ### Modified Capabilities
 

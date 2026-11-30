@@ -24,7 +24,7 @@ This change is extracted from `provider-java-swing`, which implemented the agent
 
 **Non-Goals:**
 
-- **Changing the contract.** Physical desktop pixels stay the contract; this verifies it.
+- **Changing the contract.** Absolute desktop coordinates in the platform's unit stay the contract — physical pixels on Windows and X11; Wayland's logical unit was settled in `fix-wayland-logical-coordinates`. This change verifies it.
 - **macOS.** Its provider is a stub (README platform table); there is nothing to measure.
 - **A Linux bring-up.** The Wayland compositor already accepts `--scale`, which makes a second data point cheap — but Linux Java support is `java-provider-linux`'s subject, and X11/Wayland scaling semantics are their own topic.
 - **Rewriting JAB's calibration.** Diagnosing it is in scope; replacing a heuristic that the agent backend already supersedes is not (see decision 4).
