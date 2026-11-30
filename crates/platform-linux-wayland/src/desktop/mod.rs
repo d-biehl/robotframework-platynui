@@ -3,10 +3,11 @@
 //! Reads monitor data collected during initialization (via `wl_output` +
 //! `xdg-output-manager`) and returns a [`DesktopInfo`] with real bounds.
 //!
-//! Monitor bounds use physical pixel coordinates (native resolution) for
-//! consistency with X11 and Windows platforms. Physical positions are
-//! computed from the compositor's logical layout by propagating physical
-//! dimensions along adjacent monitor edges.
+//! Wayland desktop coordinates are the compositor's logical layout, the space
+//! in which it places its outputs and windows, and which toolkits, compositor
+//! IPC, EIS and the layer shell use as well. A monitor's bounds are therefore
+//! its logical position and size from `xdg_output`, and its scale factor says
+//! how many physical pixels one logical pixel has.
 //!
 //! Submodules:
 //! - [`display_config`] — compositor-specific D-Bus enrichment (Mutter, `KWin`)
@@ -52,6 +53,18 @@ pub fn outputs() -> Vec<OutputInfo> {
     guard.as_ref().expect("Desktop outputs not initialized — call set_outputs() first").clone()
 }
 
+/// The bounding box of all outputs in the compositor's logical layout, or
+/// `None` before the outputs are known or when there are none.
+///
+/// # Panics
+///
+/// Panics if the internal mutex is poisoned.
+pub(crate) fn logical_layout() -> Option<Rect> {
+    let guard = OUTPUTS.lock().expect("desktop output mutex poisoned");
+    let monitors = monitor_infos(guard.as_ref()?);
+    (!monitors.is_empty()).then(|| union_bounds(&monitors))
+}
+
 /// Clear output state during shutdown.
 ///
 /// # Panics
@@ -66,36 +79,9 @@ pub struct WaylandDesktopInfo;
 
 impl DesktopInfoProvider for WaylandDesktopInfo {
     fn desktop_info(&self) -> Result<DesktopInfo, PlatformError> {
-        let outputs = outputs();
-        let physical_positions = compute_physical_positions(&outputs);
-
-        let compositor = connection::compositor();
-
-        let monitors: Vec<MonitorInfo> = outputs
-            .iter()
-            .enumerate()
-            .map(|(i, o)| {
-                let (px, py) = physical_positions[i];
-                let w = f64::from(o.physical_width());
-                let h = f64::from(o.physical_height());
-                let bounds = Rect::new(px, py, w, h);
-                let id = o.name.clone().unwrap_or_else(|| format!("wl-output-{i}"));
-
-                // Wayland has no "primary" concept — use compositor-specific
-                // D-Bus query (Mutter/KWin) or fall back to origin (0, 0).
-                let is_primary = o.is_primary;
-
-                MonitorInfo {
-                    id,
-                    name: o.description.clone(),
-                    bounds,
-                    is_primary,
-                    scale_factor: Some(o.effective_scale()),
-                }
-            })
-            .collect();
-
+        let monitors = monitor_infos(&outputs());
         let bounds = union_bounds(&monitors);
+        let compositor = connection::compositor();
 
         Ok(DesktopInfo {
             runtime_id: RuntimeId::from(DESKTOP_RUNTIME_ID),
@@ -109,106 +95,33 @@ impl DesktopInfoProvider for WaylandDesktopInfo {
     }
 }
 
+/// The monitors of `outputs`, in the compositor's logical layout.
+fn monitor_infos(outputs: &[OutputInfo]) -> Vec<MonitorInfo> {
+    outputs
+        .iter()
+        .enumerate()
+        .map(|(i, o)| {
+            let bounds = Rect::new(
+                f64::from(o.effective_x()),
+                f64::from(o.effective_y()),
+                f64::from(o.effective_width()),
+                f64::from(o.effective_height()),
+            );
+            MonitorInfo {
+                id: o.name.clone().unwrap_or_else(|| format!("wl-output-{i}")),
+                name: o.description.clone(),
+                bounds,
+                // Wayland has no "primary" concept; the compositor-specific
+                // D-Bus query (Mutter, KWin) sets it where there is one.
+                is_primary: o.is_primary,
+                scale_factor: Some(o.effective_scale()),
+            }
+        })
+        .collect()
+}
+
 fn linux_os_version() -> String {
     rustix::system::uname().release().to_string_lossy().into_owned()
-}
-
-// ---------------------------------------------------------------------------
-//  Physical pixel position computation
-// ---------------------------------------------------------------------------
-
-/// Check whether two 1D ranges `[a0, a1)` and `[b0, b1)` overlap.
-fn ranges_overlap(a0: i32, a1: i32, b0: i32, b1: i32) -> bool {
-    a0 < b1 && b0 < a1
-}
-
-/// Compute physical pixel positions for each monitor.
-///
-/// Under Wayland the compositor arranges monitors in a logical coordinate
-/// space. With fractional scaling the logical size differs from the native
-/// pixel count (e.g. a 3840×2160 panel at 125% has logical size 3072×1728).
-///
-/// This function maps the logical layout to a unified physical pixel
-/// coordinate space by propagating physical dimensions along the edges of
-/// adjacent monitors. For each monitor it looks for a neighbor whose
-/// logical edge exactly touches this monitor's edge on the same axis, then
-/// sets the physical position as `neighbor_physical_pos + neighbor_physical_size`.
-///
-/// Fallback (no adjacent neighbor on an axis): the logical coordinate is
-/// used directly — correct when the effective scale is 1.0.
-fn compute_physical_positions(outputs: &[OutputInfo]) -> Vec<(f64, f64)> {
-    let n = outputs.len();
-    if n == 0 {
-        return vec![];
-    }
-
-    // Logical rect + physical size per monitor.
-    let mons: Vec<(i32, i32, i32, i32, i32, i32)> = outputs
-        .iter()
-        .map(|o| {
-            (
-                o.effective_x(),
-                o.effective_y(),
-                o.effective_width(),
-                o.effective_height(),
-                o.physical_width(),
-                o.physical_height(),
-            )
-        })
-        .collect();
-
-    // Process left-to-right, top-to-bottom.
-    let mut order: Vec<usize> = (0..n).collect();
-    order.sort_by_key(|&i| (mons[i].0, mons[i].1));
-
-    let mut px: Vec<Option<f64>> = vec![None; n];
-    let mut py: Vec<Option<f64>> = vec![None; n];
-
-    for &i in &order {
-        let (lx, ly, lw, lh, _pw, _ph) = mons[i];
-
-        // X axis: find a left neighbor whose logical right edge == this left edge.
-        if px[i].is_none() {
-            for &j in &order {
-                if j == i {
-                    continue;
-                }
-                if let Some(pxj) = px[j] {
-                    let (jlx, jly, jlw, jlh, jpw, _) = mons[j];
-                    if jlx + jlw == lx && ranges_overlap(jly, jly + jlh, ly, ly + lh) {
-                        px[i] = Some(pxj + f64::from(jpw));
-                        break;
-                    }
-                }
-            }
-        }
-
-        // Y axis: find a top neighbor whose logical bottom edge == this top edge.
-        if py[i].is_none() {
-            for &j in &order {
-                if j == i {
-                    continue;
-                }
-                if let Some(pyj) = py[j] {
-                    let (jlx, jly, jlw, jlh, _, jph) = mons[j];
-                    if jly + jlh == ly && ranges_overlap(jlx, jlx + jlw, lx, lx + lw) {
-                        py[i] = Some(pyj + f64::from(jph));
-                        break;
-                    }
-                }
-            }
-        }
-
-        // Fallback: use logical position (correct when scale ≈ 1.0).
-        if px[i].is_none() {
-            px[i] = Some(f64::from(lx));
-        }
-        if py[i].is_none() {
-            py[i] = Some(f64::from(ly));
-        }
-    }
-
-    (0..n).map(|i| (px[i].unwrap_or(0.0), py[i].unwrap_or(0.0))).collect()
 }
 
 /// Compute the union bounding rectangle across all monitors.
@@ -226,4 +139,76 @@ fn union_bounds(monitors: &[MonitorInfo]) -> Rect {
         union = Rect::new(x0, y0, x1 - x0, y1 - y0);
     }
     union
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wayland_client::protocol::wl_output::Transform;
+
+    /// An output as `wl_output` and `xdg_output` describe it: its current
+    /// mode, transform and integer scale, and its logical geometry.
+    fn output(name: &str, mode: (i32, i32), transform: Transform, logical: Option<(i32, i32, i32, i32)>) -> OutputInfo {
+        OutputInfo {
+            name: Some(name.into()),
+            width: mode.0,
+            height: mode.1,
+            scale: 2,
+            transform: Some(transform),
+            logical_x: logical.map(|l| l.0),
+            logical_y: logical.map(|l| l.1),
+            logical_width: logical.map(|l| l.2),
+            logical_height: logical.map(|l| l.3),
+            ..OutputInfo::default()
+        }
+    }
+
+    fn bounds(monitors: &[MonitorInfo]) -> Vec<(String, Rect)> {
+        monitors.iter().map(|monitor| (monitor.id.clone(), monitor.bounds)).collect()
+    }
+
+    // ── Spec: *Wayland desktop coordinates are the compositor's logical
+    //    layout* ──────────────────────────────────────────────────────────
+
+    #[test]
+    fn outputs_offset_without_a_flush_neighbour_keep_their_logical_place() {
+        let outputs = [
+            output("DP-11", (3840, 2160), Transform::_270, Some((0, 0, 1728, 3072))),
+            output("HDMI-A-1", (3840, 2160), Transform::Normal, Some((1728, 465, 3072, 1728))),
+            output("DP-9", (3840, 2160), Transform::Normal, Some((4800, 465, 3072, 1728))),
+        ];
+        let monitors = monitor_infos(&outputs);
+        assert_eq!(
+            bounds(&monitors),
+            [
+                ("DP-11".to_owned(), Rect::new(0.0, 0.0, 1728.0, 3072.0)),
+                ("HDMI-A-1".to_owned(), Rect::new(1728.0, 465.0, 3072.0, 1728.0)),
+                ("DP-9".to_owned(), Rect::new(4800.0, 465.0, 3072.0, 1728.0)),
+            ]
+        );
+        assert_eq!(union_bounds(&monitors), Rect::new(0.0, 0.0, 7872.0, 3072.0));
+        for monitor in &monitors {
+            assert_eq!(monitor.scale_factor, Some(1.25), "{}", monitor.id);
+        }
+    }
+
+    #[test]
+    fn a_layout_left_of_the_origin_keeps_its_negative_positions() {
+        let outputs = [
+            output("left", (1920, 1080), Transform::Normal, Some((-1920, 0, 1920, 1080))),
+            output("right", (1920, 1080), Transform::Normal, Some((0, 0, 1920, 1080))),
+        ];
+        let monitors = monitor_infos(&outputs);
+        assert_eq!(monitors[0].bounds, Rect::new(-1920.0, 0.0, 1920.0, 1080.0));
+        assert_eq!(union_bounds(&monitors), Rect::new(-1920.0, 0.0, 3840.0, 1080.0));
+    }
+
+    #[test]
+    fn without_xdg_output_a_monitor_is_placed_by_wl_output() {
+        let mut only = output("HDMI-A-2", (3840, 2160), Transform::Normal, None);
+        only.x = 1920;
+        let monitors = monitor_infos(&[only]);
+        assert_eq!(monitors[0].bounds, Rect::new(1920.0, 0.0, 1920.0, 1080.0), "mode divided by the integer scale");
+        assert_eq!(monitors[0].scale_factor, Some(2.0));
+    }
 }

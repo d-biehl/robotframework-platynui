@@ -58,23 +58,33 @@ The backend's own `wl_output` listener and its `output_width`/`output_height` go
 - *Rejected:* binding a pointer per output (`create_virtual_pointer_with_output`) and sending output-relative positions. niri passes such a position through the output's transform and sway does not, so a rotated output would need a compositor-specific correction.
 - *Rejected:* `K = 1`. It rounds every target to a whole logical pixel, which at scale 2 is two physical pixels.
 
-### D4 — The other devices stay as they are
+### D4 — A full socket is waited out, not reported
+
+Every request the virtual-input backend sends goes out with a non-blocking `flush` on its own connection. When the compositor has not read the backend's earlier messages yet, the kernel refuses more and the flush reports `WouldBlock`. wayland-client keeps the unsent data and sends it on the next flush (`wayland-backend` `rs/socket.rs`, `flush`), so this is a reason to wait, not an error; the backend, however, failed the whole action with it (`virtual pointer flush: Resource temporarily unavailable`, seen on the maintainer's niri desktop during a pointer move). A pointer move consists of many small steps, and the kernel charges each unread message far more than its size, so a compositor that is busy for a moment fills the socket quickly.
+
+The backend therefore sends through one function. While the flush reports `WouldBlock`, it polls the connection for writability for at most one second in total. If the compositor has sent events in the meantime, it reads and drops them, so the compositor is never held up writing to a client that does not read. Every other error, and a socket that is still full after the second, fails the action as before. The retry logic is a function of its own over a flush and a wait, so it is unit-tested without a compositor.
+- *Rejected:* a blocking socket. The connection is shared with the event queue, which `wayland-client` reads non-blockingly.
+- *Rejected:* sending fewer steps. The pacing of a move is the pointer engine's, and any burst can meet a busy compositor.
+
+### D5 — The other devices stay as they are
 
 EIS, the highlight overlay, screenshots and the PlatynUI window manager already use logical coordinates (see Context). This change does not touch them, but the CI test checks the highlight against desktop info on a scaled layout, so the contract is held end to end.
 
-### D5 — The planned contract names the unit per platform
+### D6 — The planned contract names the unit per platform
 
 `verify-display-scaling` plans the capability `desktop-coordinate-contract`, whose first requirement demands physical pixels and forbids logical coordinates on every platform. Its wording changes to absolute desktop coordinates in the platform's unit: physical pixels on Windows and X11, and the compositor's logical layout on Wayland, pointing to `wayland-desktop-coordinates`. The per-monitor requirement there applies where the unit is physical; on Wayland the logical layout already spans all monitors. The change's proposal and design say the same. That change is not yet archived, so its delta spec is revised in place and no main spec is modified here.
 
-### D6 — How it is tested
+### D7 — How it is tested
 
 - **Unit tests:**
   - desktop info over output data: the maintainer's three-output layout (offset, rotated, scale 1.25), a layout with a negative origin, and an output without `xdg_output`;
-  - the virtual-pointer mapping: targets on each output of that layout, a target at the box's origin and at its far corner, a negative-origin layout, and the fractional part kept by `K`.
+  - the virtual-pointer mapping: targets on each output of that layout, a target at the box's origin and at its far corner, a negative-origin layout, and the fractional part kept by `K`;
+  - the full-socket retry: a flush that succeeds after reporting a full socket twice, another error failing at once without a wait, and a socket that stays full past the timeout.
 - **CI test against the PlatynUI compositor:**
   - it lives in the crate, because the virtual-pointer backend and its trait are crate-private;
   - it uses the pattern of `tests/highlight_overlay_tests.rs`: the crate's test binary runs as the child of a headless compositor with `--outputs 2 --scale 1.25`;
   - the child compares desktop info with the compositor's `status` outputs, moves the pointer through the virtual-pointer backend and through the bundle's pointer device, and reads `get_pointer_position` over the control socket after each move;
+  - it sends a burst of 3000 virtual-pointer moves without a pause and checks that all succeed and the last one lands;
   - it highlights the second monitor's inset bounds and checks the frame in a screenshot, at the output's scale.
 - **Manual check:** on the maintainer's niri desktop, the points of the spec's niri scenario.
 

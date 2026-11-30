@@ -181,7 +181,7 @@ Protocol-based input injection through the compositor. Requires compositor suppo
 **Decision:** Four input backends implemented (see §14.1):
 
 1. **libei (EIS)** — primary for Mutter (GNOME) + KWin (KDE), via direct EIS socket or XDG Desktop Portal `RemoteDesktop.ConnectToEIS()`.
-2. **wlr virtual-pointer/keyboard** — fallback for wlroots-based compositors (Sway, Hyprland, labwc) that don't expose EIS.
+2. **wlr virtual-pointer/keyboard** — fallback for wlroots-based compositors (Sway, Hyprland, labwc) and niri, which don't expose EIS. The pointer is created without an output, and such a pointer's absolute position is a fraction of the logical bounding box of all outputs: niri (`global_bounding_rectangle`), sway (`wlr_cursor_absolute_to_layout_coords`) and the PlatynUI compositor (`combined_output_geometry`) all map it so. The backend therefore sends a target relative to that box, with the box as the extent, in steps of 1/256 logical pixel. It does not bind the pointer to an output, because niri then applies the output's transform and sway does not. Every step of a pointer move is a small message of its own, and when the compositor is busy for a moment the socket fills up and a send reports `WouldBlock`. The backend waits that out instead of failing the action: it polls the socket until it takes data again, for at most a second, and reads and drops the events the compositor sent meanwhile, so the compositor is never held up writing to it.
 3. **Control socket** — exclusive backend for the PlatynUI custom compositor, using JSON-over-Unix-socket IPC.
 4. **Portal** — wraps EIS via `RemoteDesktop` portal, used when direct EIS socket is unavailable but the compositor supports the portal (Mutter, KWin).
 
@@ -408,6 +408,22 @@ Monitor information is available via the core Wayland protocol's [`wl_output`](h
 Additionally, [`xdg_output_manager`](https://wayland.app/protocols/xdg-output-unstable-v1) provides logical coordinates and size.
 
 **Feasibility:** ✅ Fully supported on all compositors — this is core protocol.
+
+### 8.1. Desktop coordinates are the compositor's logical layout
+
+Wayland has no global physical layout. The compositor places its outputs in a logical space: an output of 3840×2160 pixels at scale 1.25 occupies 3072×1728 there, and its neighbour starts right after it. Toolkits, AT-SPI, compositor IPC, libei regions and the layer shell all speak this space. PlatynUI therefore uses it as the Wayland desktop coordinate system, the way it uses physical pixels on Windows and X11: every position the Wayland backend reports or acts on is a point in the compositor's logical layout.
+
+Desktop info follows from that. A monitor's bounds are its logical position and size from `xdg_output`, the desktop bounds are their union, and the monitor's scale factor says how many physical pixels one logical pixel has, so a caller who needs the physical pixels of one monitor can still compute them. Without `xdg_output`, a monitor is placed at its `wl_output` position and sized by its current mode divided by its integer scale.
+
+On a desktop of a rotated 4K monitor next to two landscape 4K monitors, all at 1.25 and the landscape ones lowered by 465, desktop info reports:
+
+| Monitor | Bounds (logical) | Scale |
+|---|---|---|
+| rotated, left | (0, 0, 1728, 3072) | 1.25 |
+| landscape, middle | (1728, 465, 3072, 1728) | 1.25 |
+| landscape, right | (4800, 465, 3072, 1728) | 1.25 |
+
+and a pointer move to (100, 20) lands at that point on the left monitor, whichever input backend carries it.
 
 ---
 
@@ -747,7 +763,7 @@ This would allow a single platform registration that handles both X11 and Waylan
 | Component | Implementation | Status |
 |---|---|---|
 | `PlatformModule` | `wayland-client` connection, protocol negotiation via `wl_registry`, compositor identification by control-socket handshake with the session environment and peer credentials as fallbacks (§14.1) | ✅ Done |
-| `DesktopInfoProvider` | `wl_output` + `zxdg_output_manager_v1` enumeration, physical pixel positioning, D-Bus enrichment (Mutter/KWin metadata) | ✅ Done |
+| `DesktopInfoProvider` | `wl_output` + `zxdg_output_manager_v1` enumeration, monitors in the compositor's logical layout (§8.1), D-Bus enrichment (Mutter/KWin metadata) | ✅ Done |
 | `PointerDevice` + `KeyboardDevice` (libei) | `reis` 0.6 crate, direct EIS socket + XDG Portal `RemoteDesktop.ConnectToEIS()` — input path for Mutter + KWin | ✅ Done |
 | `PointerDevice` + `KeyboardDevice` (wlr) | `zwlr_virtual_pointer_v1` + `zwp_virtual_keyboard_v1` with compositor seat keymap, local XKB state for modifier tracking — input path for wlroots-based compositors | ✅ Done |
 | `PointerDevice` + `KeyboardDevice` (control socket) | Custom JSON-over-Unix-socket protocol for PlatynUI compositor | ✅ Done |

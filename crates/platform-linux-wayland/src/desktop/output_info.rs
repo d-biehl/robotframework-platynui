@@ -60,18 +60,6 @@ impl OutputInfo {
         self.logical_y.unwrap_or(self.y)
     }
 
-    /// Physical pixel width as visible to the user (accounts for rotation).
-    #[must_use]
-    pub fn physical_width(&self) -> i32 {
-        if self.is_rotated() { self.height } else { self.width }
-    }
-
-    /// Physical pixel height as visible to the user (accounts for rotation).
-    #[must_use]
-    pub fn physical_height(&self) -> i32 {
-        if self.is_rotated() { self.width } else { self.height }
-    }
-
     /// Effective size — prefers xdg-output logical, falls back to mode / scale
     /// (accounting for output transform).
     #[must_use]

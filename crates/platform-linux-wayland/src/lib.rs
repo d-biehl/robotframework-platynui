@@ -39,6 +39,9 @@ pub mod input;
 #[cfg(target_os = "linux")]
 pub mod window_manager;
 
+#[cfg(all(test, target_os = "linux"))]
+mod coordinates_live_tests;
+
 // Protocols used in later phases — suppress unused-crate-dependencies for now.
 #[cfg(test)]
 use rstest as _;

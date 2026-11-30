@@ -14,17 +14,19 @@
 use std::io::Write;
 use std::os::fd::AsFd;
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
 use platynui_core::platform::{
     KeyCode, KeyState, KeyboardError, KeyboardEvent, PlatformError, PointerButton, ScrollDelta,
 };
-use platynui_core::types::Point;
+use platynui_core::types::{Point, Rect};
 use platynui_xkb_util::xkb;
 use platynui_xkb_util::{KeyAction, KeyCombination, KeymapLookup};
 use tracing::{debug, info, warn};
+use wayland_client::backend::WaylandError;
 use wayland_client::protocol::wl_keyboard::{self, WlKeyboard};
-use wayland_client::protocol::wl_output::{self, WlOutput};
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::protocol::wl_seat::WlSeat;
 use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle, globals::GlobalListContents};
@@ -35,6 +37,78 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_v1:
 
 use super::InputBackend;
 
+/// How finely an absolute pointer position is sent: 1/256 of a logical pixel.
+/// The extents stay inside `u32` for any layout up to 65535 logical pixels.
+const MOTION_SCALE: f64 = 256.0;
+
+/// The arguments of `motion_absolute` that put an unbound virtual pointer at
+/// `target`: `(x, y, x_extent, y_extent)` over `layout`, the logical bounding
+/// box of all outputs, over which niri, sway and the `PlatynUI` compositor map
+/// such a pointer. A target outside the layout is kept at its edge.
+fn absolute_motion(target: Point, layout: Rect) -> (u32, u32, u32, u32) {
+    // Non-negative after `max`, and far inside `u32` for any real layout.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let scaled = |value: f64| (value * MOTION_SCALE).round().max(0.0) as u32;
+    let (x_extent, y_extent) = (scaled(layout.width()), scaled(layout.height()));
+    let x = scaled(target.x() - layout.x()).min(x_extent);
+    let y = scaled(target.y() - layout.y()).min(y_extent);
+    (x, y, x_extent, y_extent)
+}
+
+/// How long a send waits in total for the compositor to read what the
+/// backend sent before.
+const SEND_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// The longest single wait for the socket, so the deadline is checked often.
+const SEND_POLL: Duration = Duration::from_millis(50);
+
+/// Run `flush` until it succeeds. While it reports a full socket, `wait` is
+/// called with the time left; any other error, and a socket still full after
+/// `timeout`, is returned as the failure's details.
+///
+/// A full socket only means that the compositor has not read the earlier
+/// messages yet: `wayland-client` keeps what it could not send and sends it
+/// with the next flush.
+fn retry_full_socket(
+    mut flush: impl FnMut() -> Result<(), WaylandError>,
+    mut wait: impl FnMut(Duration),
+    timeout: Duration,
+) -> Result<(), String> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match flush() {
+            Ok(()) => return Ok(()),
+            Err(WaylandError::Io(err)) if err.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(err) => return Err(err.to_string()),
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(format!("the compositor read nothing for {} ms", timeout.as_millis()));
+        }
+        wait(left);
+    }
+}
+
+/// Wait until the socket takes data again, for at most `left` and
+/// [`SEND_POLL`] at a time. Events the compositor sent meanwhile are read and
+/// dropped, so that it is never held up writing to a client that does not read.
+fn wait_for_socket(queue: &mut EventQueue<VirtualInputDispatch>, dispatch: &mut VirtualInputDispatch, left: Duration) {
+    let _ = queue.dispatch_pending(dispatch);
+    let Some(guard) = queue.prepare_read() else { return };
+    let readable = {
+        let fd = guard.connection_fd();
+        let mut fds = [PollFd::new(&fd, PollFlags::OUT | PollFlags::IN)];
+        let wait = left.min(SEND_POLL);
+        let timeout = Timespec { tv_sec: 0, tv_nsec: wait.subsec_nanos().into() };
+        poll(&mut fds, Some(&timeout)).is_ok_and(|_| fds[0].revents().contains(PollFlags::IN))
+    };
+    if readable {
+        // A broken connection shows up in the next flush; nothing to report here.
+        let _ = guard.read();
+        let _ = queue.dispatch_pending(dispatch);
+    }
+}
+
 /// Virtual-input backend using wlr protocols.
 pub(crate) struct VirtualInputBackend {
     inner: Mutex<VirtualInputState>,
@@ -42,10 +116,11 @@ pub(crate) struct VirtualInputBackend {
 
 struct VirtualInputState {
     conn: Connection,
-    /// Held for ownership — dropping the queue invalidates Wayland objects.
-    _event_queue: EventQueue<VirtualInputDispatch>,
-    /// Held for ownership — dispatch state must outlive the queue.
-    _dispatch: VirtualInputDispatch,
+    /// Read only while a send waits for a full socket; dropping the queue
+    /// invalidates the Wayland objects.
+    event_queue: EventQueue<VirtualInputDispatch>,
+    /// Dispatch state for `event_queue`; it must outlive the queue.
+    dispatch: VirtualInputDispatch,
     virtual_pointer: Option<ZwlrVirtualPointerV1>,
     virtual_keyboard: Option<ZwpVirtualKeyboardV1>,
     keymap_lookup: Option<KeymapLookup>,
@@ -57,9 +132,6 @@ struct VirtualInputState {
     epoch: Instant,
     /// Shadow position — updated on every `pointer_move_to`.
     last_position: Option<Point>,
-    /// Output dimensions used as extent for `motion_absolute`.
-    output_width: u32,
-    output_height: u32,
 }
 
 /// Wrapper to make `xkb::State` `Send`.
@@ -83,13 +155,20 @@ struct VirtualInputDispatch {
     /// Held alive so the compositor delivers its `wl_keyboard::keymap` event
     /// during the roundtrip.  Dropped after we've read `seat_keymap`.
     seat_keyboard: Option<WlKeyboard>,
-    /// Output dimensions collected from `wl_output.mode` events.
-    output_width: u32,
-    output_height: u32,
     /// XKB keymap string received from the compositor's seat keyboard.
     seat_keymap: Option<String>,
     /// Active layout group received from the compositor's seat keyboard.
     seat_group: u32,
+}
+
+impl VirtualInputState {
+    /// Send the buffered requests, waiting out a full socket (see
+    /// [`retry_full_socket`]).
+    fn send(&mut self, operation: &'static str) -> Result<(), PlatformError> {
+        let Self { conn, event_queue, dispatch, .. } = self;
+        retry_full_socket(|| conn.flush(), |left| wait_for_socket(event_queue, dispatch, left), SEND_TIMEOUT)
+            .map_err(|details| PlatformError::OperationFailed { operation, details: Some(details) })
+    }
 }
 
 impl VirtualInputBackend {
@@ -170,18 +249,10 @@ impl VirtualInputBackend {
 
         let has_pointer = virtual_pointer.is_some();
         let has_keyboard = virtual_keyboard.is_some();
-        let (output_width, output_height) = if dispatch.output_width > 0 && dispatch.output_height > 0 {
-            (dispatch.output_width, dispatch.output_height)
-        } else {
-            warn!("no output dimensions from wl_output, defaulting to 1920x1080");
-            (1920, 1080)
-        };
         info!(
             pointer = has_pointer,
             keyboard = has_keyboard,
             has_seat_keymap = dispatch.seat_keymap.is_some(),
-            output_width,
-            output_height,
             "virtual-input backend initialized"
         );
 
@@ -195,16 +266,14 @@ impl VirtualInputBackend {
         Ok(Self {
             inner: Mutex::new(VirtualInputState {
                 conn,
-                _event_queue: eq,
-                _dispatch: dispatch,
+                event_queue: eq,
+                dispatch,
                 virtual_pointer,
                 virtual_keyboard,
                 keymap_lookup,
                 xkb_state,
                 epoch: Instant::now(),
                 last_position: None,
-                output_width,
-                output_height,
             }),
         })
     }
@@ -301,21 +370,17 @@ impl InputBackend for VirtualInputBackend {
             .as_ref()
             .ok_or(PlatformError::CapabilityUnavailable { capability: "virtual pointer", details: None })?;
 
-        let time = timestamp_ms(state.epoch);
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "display coordinates are non-negative, f64→u32 for wlr protocol"
-        )]
-        let (x, y) = (point.x().max(0.0) as u32, point.y().max(0.0) as u32);
-        // The wlr protocol interprets (x, y) as fractions of (x_extent, y_extent).
-        // Pass the output dimensions so pixel coordinates map 1:1.
-        vp.motion_absolute(time, x, y, state.output_width, state.output_height);
-        vp.frame();
-        state.conn.flush().map_err(|e| PlatformError::OperationFailed {
-            operation: "virtual pointer flush",
-            details: Some(e.to_string()),
+        // An unbound virtual pointer's position is a fraction of the logical
+        // bounding box of all outputs; read the outputs as they are now.
+        let layout = crate::desktop::logical_layout().ok_or_else(|| PlatformError::OperationFailed {
+            operation: "virtual pointer move",
+            details: Some("the compositor has reported no outputs".into()),
         })?;
+        let (x, y, x_extent, y_extent) = absolute_motion(point, layout);
+        let time = timestamp_ms(state.epoch);
+        vp.motion_absolute(time, x, y, x_extent, y_extent);
+        vp.frame();
+        state.send("virtual pointer flush")?;
         state.last_position = Some(point);
 
         Ok(())
@@ -334,10 +399,7 @@ impl InputBackend for VirtualInputBackend {
         let code = evdev_button_code(button);
         vp.button(time, code, wayland_client::protocol::wl_pointer::ButtonState::Pressed);
         vp.frame();
-        state.conn.flush().map_err(|e| PlatformError::OperationFailed {
-            operation: "virtual pointer button press flush",
-            details: Some(e.to_string()),
-        })?;
+        state.send("virtual pointer button press flush")?;
 
         Ok(())
     }
@@ -355,10 +417,7 @@ impl InputBackend for VirtualInputBackend {
         let code = evdev_button_code(button);
         vp.button(time, code, wayland_client::protocol::wl_pointer::ButtonState::Released);
         vp.frame();
-        state.conn.flush().map_err(|e| PlatformError::OperationFailed {
-            operation: "virtual pointer button release flush",
-            details: Some(e.to_string()),
-        })?;
+        state.send("virtual pointer button release flush")?;
 
         Ok(())
     }
@@ -381,10 +440,7 @@ impl InputBackend for VirtualInputBackend {
             vp.axis(time, wayland_client::protocol::wl_pointer::Axis::HorizontalScroll, delta.horizontal);
         }
         vp.frame();
-        state.conn.flush().map_err(|e| PlatformError::OperationFailed {
-            operation: "virtual pointer scroll flush",
-            details: Some(e.to_string()),
-        })?;
+        state.send("virtual pointer scroll flush")?;
 
         Ok(())
     }
@@ -501,29 +557,6 @@ impl Dispatch<ZwpVirtualKeyboardV1, ()> for VirtualInputDispatch {
     }
 }
 
-impl Dispatch<WlOutput, ()> for VirtualInputDispatch {
-    fn event(
-        state: &mut Self,
-        _proxy: &WlOutput,
-        event: wl_output::Event,
-        _data: &(),
-        _conn: &Connection,
-        _qh: &QueueHandle<Self>,
-    ) {
-        // Collect the current mode's resolution (the one with `Current` flag).
-        if let wl_output::Event::Mode { flags, width, height, .. } = event
-            && let (Ok(w), Ok(h)) = (u32::try_from(width), u32::try_from(height))
-        {
-            let is_current = flags.into_result().is_ok_and(|f| f.contains(wl_output::Mode::Current));
-            if is_current {
-                debug!(width, height, "wl_output: current mode");
-                state.output_width = w;
-                state.output_height = h;
-            }
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------
 //  Utilities
 // ---------------------------------------------------------------------------
@@ -547,8 +580,6 @@ fn bind_globals(
         keyboard_manager: None,
         seat: None,
         seat_keyboard: None,
-        output_width: 0,
-        output_height: 0,
         seat_keymap: None,
         seat_group: 0,
     };
@@ -568,14 +599,6 @@ fn bind_globals(
         if global.interface == "wl_seat" {
             let seat = globals.registry().bind::<WlSeat, _, _>(global.name, global.version.min(8), qh, ());
             dispatch.seat = Some(seat);
-            break;
-        }
-    }
-
-    // Bind wl_output to discover the output resolution.
-    for global in globals.contents().clone_list() {
-        if global.interface == "wl_output" {
-            let _output = globals.registry().bind::<WlOutput, _, _>(global.name, global.version.min(4), qh, ());
             break;
         }
     }
@@ -705,12 +728,7 @@ fn send_virtual_key_combo(state: &mut VirtualInputState, combo: &KeyCombination)
         update_xkb_and_send_mods(state, m, KeyState::Release);
     }
 
-    state.conn.flush().map_err(|e| {
-        KeyboardError::Platform(PlatformError::OperationFailed {
-            operation: "virtual keyboard combo flush",
-            details: Some(e.to_string()),
-        })
-    })?;
+    state.send("virtual keyboard combo flush").map_err(KeyboardError::Platform)?;
 
     Ok(())
 }
@@ -729,12 +747,7 @@ fn send_modifier_state(
     key_state: KeyState,
 ) -> Result<(), KeyboardError> {
     update_xkb_and_send_mods(state, evdev_code, key_state);
-    state.conn.flush().map_err(|e| {
-        KeyboardError::Platform(PlatformError::OperationFailed {
-            operation: "virtual keyboard modifier flush",
-            details: Some(e.to_string()),
-        })
-    })
+    state.send("virtual keyboard modifier flush").map_err(KeyboardError::Platform)
 }
 
 /// Update the local XKB state for the given key and emit `vk.modifiers()`.
@@ -773,5 +786,104 @@ fn evdev_button_code(button: PointerButton) -> u32 {
         PointerButton::Right => 0x111,  // BTN_RIGHT
         PointerButton::Middle => 0x112, // BTN_MIDDLE
         PointerButton::Other(code) => u32::from(code),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The maintainer's niri layout: (0, 0, 1728, 3072), (1728, 465, 3072,
+    /// 1728) and (4800, 465, 3072, 1728), logical.
+    fn niri() -> Rect {
+        Rect::new(0.0, 0.0, 7872.0, 3072.0)
+    }
+
+    /// Where `motion_absolute` puts the pointer on `layout`, as niri, sway and
+    /// the `PlatynUI` compositor compute it.
+    fn landing((x, y, x_extent, y_extent): (u32, u32, u32, u32), layout: Rect) -> (f64, f64) {
+        (
+            layout.x() + f64::from(x) / f64::from(x_extent) * layout.width(),
+            layout.y() + f64::from(y) / f64::from(y_extent) * layout.height(),
+        )
+    }
+
+    // ── Spec: *A pointer move lands at the requested desktop point* ─────────
+
+    #[test]
+    fn a_target_on_each_output_lands_there() {
+        for (x, y) in [(100.0, 20.0), (864.0, 1536.0), (3264.0, 1329.0), (6336.0, 1329.0)] {
+            assert_eq!(landing(absolute_motion(Point::new(x, y), niri()), niri()), (x, y));
+        }
+    }
+
+    #[test]
+    fn the_extent_is_the_whole_layout() {
+        let (_, _, x_extent, y_extent) = absolute_motion(Point::new(100.0, 20.0), niri());
+        assert_eq!((x_extent, y_extent), (7872 * 256, 3072 * 256));
+    }
+
+    #[test]
+    fn the_layout_corners_are_the_ends_of_the_range() {
+        assert_eq!(absolute_motion(Point::new(0.0, 0.0), niri()), (0, 0, 7872 * 256, 3072 * 256));
+        assert_eq!(
+            absolute_motion(Point::new(7872.0, 3072.0), niri()),
+            (7872 * 256, 3072 * 256, 7872 * 256, 3072 * 256)
+        );
+    }
+
+    #[test]
+    fn a_target_outside_the_layout_is_kept_at_its_edge() {
+        let (x, y, x_extent, _) = absolute_motion(Point::new(-50.0, 9000.0), niri());
+        assert_eq!((x, y), (0, 3072 * 256));
+        assert_eq!(absolute_motion(Point::new(9000.0, -1.0), niri()).0, x_extent);
+    }
+
+    #[test]
+    fn a_layout_left_of_the_origin_is_measured_from_its_own_corner() {
+        let layout = Rect::new(-1920.0, 0.0, 3840.0, 1080.0);
+        assert_eq!(landing(absolute_motion(Point::new(-100.0, 20.0), layout), layout), (-100.0, 20.0));
+        assert_eq!(absolute_motion(Point::new(-1920.0, 0.0), layout).0, 0);
+    }
+
+    #[test]
+    fn a_fractional_target_keeps_its_fraction() {
+        let motion = absolute_motion(Point::new(100.5, 20.25), niri());
+        assert_eq!((motion.0, motion.1), (25728, 5184));
+        assert_eq!(landing(motion, niri()), (100.5, 20.25));
+    }
+
+    // ── Spec: *A burst of moves does not fail on a busy compositor* ─────────
+
+    fn full() -> WaylandError {
+        WaylandError::Io(std::io::Error::from(std::io::ErrorKind::WouldBlock))
+    }
+
+    #[test]
+    fn a_full_socket_is_waited_out() {
+        let mut results = vec![Ok(()), Err(full()), Err(full())];
+        let mut waits = 0;
+        let sent = retry_full_socket(|| results.pop().unwrap_or(Ok(())), |_| waits += 1, Duration::from_secs(1));
+        assert_eq!(sent, Ok(()));
+        assert_eq!(waits, 2, "one wait per full socket");
+    }
+
+    #[test]
+    fn another_error_fails_at_once() {
+        let mut waits = 0;
+        let broken = || Err(WaylandError::Io(std::io::Error::from(std::io::ErrorKind::BrokenPipe)));
+        let sent = retry_full_socket(broken, |_| waits += 1, Duration::from_secs(1));
+        assert!(sent.is_err_and(|details| details.to_lowercase().contains("broken pipe")));
+        assert_eq!(waits, 0);
+    }
+
+    #[test]
+    fn a_socket_full_past_the_timeout_fails() {
+        let sent = retry_full_socket(
+            || Err(full()),
+            |left| std::thread::sleep(left.min(Duration::from_millis(5))),
+            Duration::from_millis(30),
+        );
+        assert!(sent.is_err_and(|details| details.contains("30 ms")), "names how long it waited");
     }
 }

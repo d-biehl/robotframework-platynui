@@ -54,6 +54,14 @@ Verified in CI against the headless PlatynUI compositor, which maps an unbound v
 
 Verified in CI against the headless PlatynUI compositor.
 
+#### Scenario: A burst of moves does not fail on a busy compositor
+
+- **GIVEN** the same compositor, driven through the virtual-pointer backend
+- **WHEN** 3000 moves are sent without a pause, faster than the compositor reads them, and then one more to (500, 400)
+- **THEN** every move SHALL succeed, and the compositor SHALL report the pointer at (500, 400), within one logical pixel
+
+Verified in CI against the headless PlatynUI compositor. A move that finds the compositor's socket full waits for it instead of failing; the wait logic is unit-tested with a socket that stays full.
+
 #### Scenario: A target beyond the desktop is clamped
 
 - **GIVEN** the same compositor, driven through the virtual-pointer backend
