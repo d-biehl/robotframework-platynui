@@ -2,7 +2,7 @@
 //!
 //! Defines task types and wrappers for long-running operations.
 
-use crate::model::tree_data::{SearchResultItem, UiNodeData};
+use crate::model::tree_data::{NodeLabel, SearchResultItem, UiNodeData};
 use platynui_core::platform::HighlightRequest;
 use platynui_core::ui::UiNode;
 use platynui_runtime::Runtime;
@@ -122,7 +122,7 @@ pub struct HighlightResult;
 #[derive(Clone, Debug)]
 pub struct SelectionResult {
     pub request_id: u64,
-    pub selected_label: String,
+    pub selected_label: NodeLabel,
     pub attributes: Vec<crate::model::tree_data::DisplayAttribute>,
     pub is_root: bool,
     pub bounds: Option<platynui_core::types::Rect>,
@@ -268,7 +268,7 @@ pub async fn reveal_task(
 #[allow(clippy::unused_async)]
 pub async fn selection_task(
     request_id: u64,
-    selected_label: String,
+    selected_label: NodeLabel,
     node_data: Arc<UiNodeData>,
 ) -> Result<SelectionResult, String> {
     let attributes = node_data.display_attributes_direct();

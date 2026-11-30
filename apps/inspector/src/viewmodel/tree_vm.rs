@@ -1,6 +1,6 @@
 //! `ViewModel`: Flattened tree with expand/collapse state and keyboard navigation.
 
-use crate::model::tree_data::UiNodeData;
+use crate::model::tree_data::{NodeLabel, UiNodeData};
 use crate::view::tree_view::TreeRowData;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -12,8 +12,8 @@ use std::sync::Arc;
 pub struct VisibleRow {
     /// Stable runtime ID for tree state and selection lookup.
     pub id: String,
-    /// Display label (role + name).
-    pub label: String,
+    /// Display label: the qualified role and the quoted name.
+    pub label: NodeLabel,
     /// Nesting depth (0 = root).
     pub depth: usize,
     /// Whether this node has children (for disclosure triangle).
@@ -29,7 +29,7 @@ pub struct VisibleRow {
 }
 
 impl TreeRowData for VisibleRow {
-    fn label(&self) -> &str {
+    fn label(&self) -> &NodeLabel {
         &self.label
     }
 
@@ -267,7 +267,7 @@ impl TreeViewModel {
     ) {
         let id = node.cached_id().unwrap_or_else(|| "<uncached-node>".to_string());
         let is_expanded = expanded.contains(&id);
-        let label = node.cached_label().unwrap_or_else(|| id.clone());
+        let label = node.cached_label().unwrap_or_else(|| NodeLabel::plain(id.clone()));
         let is_valid = node.cached_is_valid().unwrap_or(true);
         let is_loading = loading.contains(&id);
 

@@ -1,6 +1,6 @@
 //! `ViewModel`: Overall application state for the Inspector.
 
-use crate::model::tree_data::{DisplayAttribute, SearchResultItem, UiNodeData};
+use crate::model::tree_data::{DisplayAttribute, NodeLabel, SearchResultItem, UiNodeData, format_node_label};
 use crate::viewmodel::picker::{Modifiers, PickerDecision, PickerState};
 use crate::viewmodel::{async_tasks, tree_vm::TreeViewModel};
 use eframe::egui;
@@ -82,6 +82,12 @@ impl ResultStatus {
     }
 }
 
+/// The transient message for a completed pick: the picked element named with
+/// the same label its tree row shows.
+fn picked_status(node: &dyn UiNode) -> ResultStatus {
+    ResultStatus::Picked(format_node_label(node).text().to_string())
+}
+
 /// Human-readable picker state for the status bar's persistent segment.
 /// Pure so the wording is unit-testable without a runtime or display.
 fn picker_status_text(supported: bool, armed: bool, active: bool, combo_label: &str) -> String {
@@ -115,7 +121,7 @@ pub struct InspectorViewModel {
     /// Cached attributes for the currently selected node.
     pub selected_attributes: Vec<DisplayAttribute>,
     /// Label for the currently selected node.
-    pub selected_label: String,
+    pub selected_label: NodeLabel,
     /// Results from `XPath` evaluation.
     pub results: Vec<SearchResultItem>,
     /// Status / error message for the results panel.
@@ -196,7 +202,7 @@ impl InspectorViewModel {
             search_text: String::new(),
             always_on_top: false,
             selected_attributes: Vec::new(),
-            selected_label: String::new(),
+            selected_label: NodeLabel::default(),
             results: Vec::new(),
             result_status: None,
             search_error_hint: None,
@@ -309,10 +315,8 @@ impl InspectorViewModel {
             return;
         }
         // Announce the pick as a transient status message (same slot as the
-        // search/result statuses). Unnamed elements fall back to their role.
-        let name = node.name();
-        let label = if name.is_empty() { node.role().to_string() } else { name };
-        self.result_status = Some(ResultStatus::Picked(label));
+        // search/result statuses).
+        self.result_status = Some(picked_status(node.as_ref()));
         let target_id = node.runtime_id().as_str().to_string();
         // Reset the tree to the arm-time expansion before revealing this pick, so
         // the picker shows only the current element's path rather than
@@ -1054,7 +1058,21 @@ fn number_after_keyword(input: &str, keyword: &str) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::picker_status_text;
+    use super::{picked_status, picker_status_text};
+    use crate::model::tree_data::test_mock::MockNode;
+    use platynui_core::ui::Namespace;
+
+    #[test]
+    fn a_picked_item_is_announced_with_its_prefix() {
+        let node = MockNode::with_role("node", Namespace::Item, "ListItem", "Item 1");
+        assert_eq!(picked_status(node.as_ref()).text(), r#"Picked: item:ListItem "Item 1""#);
+    }
+
+    #[test]
+    fn a_picked_unnamed_element_is_announced_by_its_qualified_role() {
+        let node = MockNode::with_role("node", Namespace::Item, "TableRow", "");
+        assert_eq!(picked_status(node.as_ref()).text(), "Picked: item:TableRow");
+    }
 
     #[test]
     fn unsupported_states_the_unavailability() {

@@ -8,6 +8,7 @@ use eframe::egui;
 use egui_extras::{Column, TableBuilder};
 
 use crate::model::tree_data::SearchResultItem;
+use crate::view::node_label::{LabelLook, node_label_job};
 
 #[derive(Clone, Copy, Debug)]
 /// Actions emitted by the results panel.
@@ -238,13 +239,14 @@ pub fn show_results_panel(
 
                         // Column 2: label
                         row.col(|ui| {
-                            let text = result.display_label();
-                            let rich = if result.is_node() {
-                                egui::RichText::new(text).color(ui.visuals().hyperlink_color)
+                            let text: egui::WidgetText = if let Some(label) = result.node_label() {
+                                node_label_job(label, LabelLook::Link, ui.style(), ui.text_valign()).into()
+                            } else if result.is_node() {
+                                egui::RichText::new(result.display_label()).color(ui.visuals().hyperlink_color).into()
                             } else {
-                                egui::RichText::new(text)
+                                egui::RichText::new(result.display_label()).into()
                             };
-                            ui.add(egui::Label::new(rich).selectable(false));
+                            ui.add(egui::Label::new(text).selectable(false));
                         });
 
                         let row_response = row.response();

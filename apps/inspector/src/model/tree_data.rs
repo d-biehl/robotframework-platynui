@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 pub enum SearchResultItem {
     /// Result is a UI node (clickable — reveals in tree).
     Node {
-        /// Human-readable label (role + name).
-        label: String,
+        /// The node's label, the same as its tree row's.
+        label: NodeLabel,
         /// Reference to the underlying node.
         node: Arc<dyn UiNode>,
     },
@@ -41,14 +41,7 @@ impl SearchResultItem {
     pub fn from_evaluation_item(item: &EvaluationItem) -> Self {
         match item {
             EvaluationItem::Node(node) => {
-                let name = node.name();
-                let escaped = escape_control_chars(&name);
-                let label = if escaped.is_empty() {
-                    node.role().to_string()
-                } else {
-                    format!("{} \"{}\"", node.role(), escaped)
-                };
-                Self::Node { label, node: Arc::clone(node) }
+                Self::Node { label: format_node_label(node.as_ref()), node: Arc::clone(node) }
             }
             EvaluationItem::Attribute(attr) => {
                 let (val_str, _) = format_ui_value(&attr.value);
@@ -62,10 +55,19 @@ impl SearchResultItem {
         }
     }
 
-    /// Human-readable label for rendering.
+    /// Human-readable label for rendering and the "Copy Label" action.
     pub fn display_label(&self) -> &str {
         match self {
-            Self::Node { label, .. } | Self::Attribute { label, .. } | Self::Value { label } => label,
+            Self::Node { label, .. } => label.text(),
+            Self::Attribute { label, .. } | Self::Value { label } => label,
+        }
+    }
+
+    /// The node label of a node result, for drawing its prefix apart.
+    pub fn node_label(&self) -> Option<&NodeLabel> {
+        match self {
+            Self::Node { label, .. } => Some(label),
+            Self::Attribute { .. } | Self::Value { .. } => None,
         }
     }
 
@@ -97,11 +99,9 @@ impl SearchResultItem {
 
     /// A fuller copy representation than the plain display label.
     pub fn full_copy_text(&self) -> String {
-        match self {
-            Self::Node { label, node } | Self::Attribute { label, node, .. } => {
-                format!("{label} [{}]", node.runtime_id().as_str())
-            }
-            Self::Value { label } => label.clone(),
+        match self.ui_node() {
+            Some(node) => format!("{} [{}]", self.display_label(), node.runtime_id().as_str()),
+            None => self.display_label().to_string(),
         }
     }
 }
@@ -126,9 +126,8 @@ pub struct DisplayAttribute {
 /// native accessibility API on next access.
 pub struct UiNodeData {
     node: Arc<dyn UiNode>,
-    namespace_cache: Mutex<Option<Namespace>>,
     id_cache: Mutex<Option<String>>,
-    label_cache: Mutex<Option<String>>,
+    label_cache: Mutex<Option<NodeLabel>>,
     has_children_cache: Mutex<Option<bool>>,
     children_cache: Mutex<Option<Vec<Arc<UiNodeData>>>>,
     is_valid_cache: Mutex<Option<bool>>,
@@ -139,7 +138,6 @@ impl UiNodeData {
     pub fn new(node: Arc<dyn UiNode>) -> Self {
         Self {
             node,
-            namespace_cache: Mutex::new(None),
             id_cache: Mutex::new(None),
             label_cache: Mutex::new(None),
             has_children_cache: Mutex::new(None),
@@ -164,12 +162,6 @@ impl UiNodeData {
         self.id_cache.lock().unwrap().clone()
     }
 
-    /// Preload the node namespace.
-    pub fn preload_namespace(&self) {
-        let namespace = self.node.namespace();
-        *self.namespace_cache.lock().unwrap() = Some(namespace);
-    }
-
     /// Preload the complete display label, including the node name.
     pub fn preload_label(&self) {
         let label = format_node_label(self.node.as_ref());
@@ -177,7 +169,7 @@ impl UiNodeData {
     }
 
     /// Cached display label without triggering provider I/O.
-    pub fn cached_label(&self) -> Option<String> {
+    pub fn cached_label(&self) -> Option<NodeLabel> {
         self.label_cache.lock().unwrap().clone()
     }
 
@@ -264,7 +256,6 @@ impl UiNodeData {
     /// Preload row data that is needed before a child is first streamed to the UI.
     pub fn preload_row_caches(&self) {
         let _ = self.id();
-        self.preload_namespace();
         self.preload_label();
     }
 
@@ -367,7 +358,6 @@ impl UiNodeData {
     /// Invalidate all caches so values are re-queried on next access.
     pub fn refresh(&self) {
         self.node.invalidate();
-        *self.namespace_cache.lock().unwrap() = None;
         *self.id_cache.lock().unwrap() = None;
         *self.label_cache.lock().unwrap() = None;
         *self.has_children_cache.lock().unwrap() = None;
@@ -387,10 +377,51 @@ impl UiNodeData {
     }
 }
 
-fn format_node_label(node: &dyn UiNode) -> String {
-    let name_str = node.name();
-    let escaped = escape_control_chars(&name_str);
-    if escaped.is_empty() { node.role().to_string() } else { format!("{} \"{}\"", node.role(), escaped) }
+/// How the Inspector names a node in the tree, the `XPath` result list, the
+/// attributes panel header and the "Picked: …" message: the role as an `XPath`
+/// name test writes it, followed by the quoted name if there is one.
+///
+/// The label knows where its namespace prefix (`item:`, `app:`, `native:`)
+/// ends, so a view can draw the prefix apart from the rest without parsing the
+/// text again.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NodeLabel {
+    text: String,
+    prefix_len: usize,
+}
+
+impl NodeLabel {
+    /// A label without a namespace prefix, e.g. a runtime id shown while the
+    /// real label has not been loaded yet.
+    pub fn plain(text: impl Into<String>) -> Self {
+        Self { text: text.into(), prefix_len: 0 }
+    }
+
+    /// The whole label, as copied and as exposed to accessibility.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The namespace prefix including its colon; empty for the default
+    /// `control` namespace.
+    pub fn prefix(&self) -> &str {
+        &self.text[..self.prefix_len]
+    }
+
+    /// Everything after the prefix: the role and the quoted name.
+    pub fn rest(&self) -> &str {
+        &self.text[self.prefix_len..]
+    }
+}
+
+/// The label of `node` (see [`NodeLabel`]).
+pub(crate) fn format_node_label(node: &dyn UiNode) -> NodeLabel {
+    let role = node.role();
+    let qualified_role = xpath_role_name(node.namespace(), role);
+    let prefix_len = qualified_role.len() - role.len();
+    let escaped = escape_control_chars(&node.name());
+    let text = if escaped.is_empty() { qualified_role } else { format!("{qualified_role} \"{escaped}\"") };
+    NodeLabel { text, prefix_len }
 }
 
 fn log_child_load_timing(stage: &'static str, child_count: usize, elapsed: Duration) {
@@ -409,6 +440,16 @@ fn log_child_load_timing(stage: &'static str, child_count: usize, elapsed: Durat
 /// prefix so what the user sees and copies works when pasted into a query.
 pub fn xpath_attribute_name(namespace: &str, name: &str) -> String {
     if namespace == Namespace::Control.as_str() { name.to_string() } else { format!("{namespace}:{name}") }
+}
+
+/// XPath-conformant rendering of a node's role.
+///
+/// `control` is the default element namespace in `PlatynUI` `XPath`: `//Button`
+/// matches control nodes, while roles in any other namespace only match with
+/// their prefix (`//item:ListItem`). Labels show the role this way so what the
+/// user reads works as an element name test in a query.
+fn xpath_role_name(namespace: Namespace, role: &str) -> String {
+    if namespace.is_default() { role.to_string() } else { format!("{}:{role}", namespace.as_str()) }
 }
 
 fn collect_display_attributes(node: &dyn UiNode) -> Vec<DisplayAttribute> {
@@ -528,13 +569,27 @@ pub(crate) mod test_mock {
 
     pub(crate) struct MockNode {
         rid: RuntimeId,
+        namespace: Namespace,
+        role: &'static str,
         name: String,
         parent: Mutex<Option<Weak<dyn UiNode>>>,
     }
 
     impl MockNode {
+        /// A `control:Mock` node whose name equals its runtime id.
         pub(crate) fn new(id: &str) -> Arc<Self> {
-            Arc::new(Self { rid: RuntimeId::from(id), name: id.to_string(), parent: Mutex::new(None) })
+            Self::with_role(id, Namespace::Control, "Mock", id)
+        }
+
+        /// A node with an explicit namespace, role and name.
+        pub(crate) fn with_role(id: &str, namespace: Namespace, role: &'static str, name: &str) -> Arc<Self> {
+            Arc::new(Self {
+                rid: RuntimeId::from(id),
+                namespace,
+                role,
+                name: name.to_string(),
+                parent: Mutex::new(None),
+            })
         }
 
         pub(crate) fn set_parent(&self, parent: &Arc<dyn UiNode>) {
@@ -544,10 +599,10 @@ pub(crate) mod test_mock {
 
     impl UiNode for MockNode {
         fn namespace(&self) -> Namespace {
-            Namespace::Control
+            self.namespace
         }
         fn role(&self) -> &'static str {
-            "Mock"
+            self.role
         }
         fn name(&self) -> String {
             self.name.clone()
@@ -573,10 +628,75 @@ pub(crate) mod test_mock {
 
 #[cfg(test)]
 mod tests {
-    use super::UiNodeData;
     use super::test_mock::MockNode;
-    use platynui_core::ui::UiNode;
+    use super::{NodeLabel, SearchResultItem, UiNodeData};
+    use platynui_core::ui::{Namespace, UiNode};
+    use platynui_runtime::EvaluationItem;
     use std::sync::Arc;
+
+    /// The label a tree row shows for a node, built through the row cache.
+    fn tree_label(namespace: Namespace, role: &'static str, name: &str) -> NodeLabel {
+        let data = UiNodeData::new(MockNode::with_role("node", namespace, role, name) as Arc<dyn UiNode>);
+        data.preload_label();
+        data.cached_label().expect("label cached after preload")
+    }
+
+    #[test]
+    fn an_item_node_carries_the_item_prefix() {
+        let label = tree_label(Namespace::Item, "ListItem", "Item 1");
+        assert_eq!(label.text(), r#"item:ListItem "Item 1""#);
+        assert_eq!(label.prefix(), "item:");
+        assert_eq!(label.rest(), r#"ListItem "Item 1""#);
+    }
+
+    #[test]
+    fn a_control_node_carries_no_prefix() {
+        let label = tree_label(Namespace::Control, "Button", "OK");
+        assert_eq!(label.text(), r#"Button "OK""#);
+        assert_eq!(label.prefix(), "");
+    }
+
+    #[test]
+    fn an_app_node_carries_the_app_prefix() {
+        assert_eq!(tree_label(Namespace::App, "Application", "MyApp").text(), r#"app:Application "MyApp""#);
+    }
+
+    #[test]
+    fn a_native_node_carries_the_native_prefix() {
+        assert_eq!(tree_label(Namespace::Native, "Widget", "Custom").text(), r#"native:Widget "Custom""#);
+    }
+
+    #[test]
+    fn an_unnamed_node_shows_the_qualified_role_alone() {
+        let label = tree_label(Namespace::Item, "TableRow", "");
+        assert_eq!(label.text(), "item:TableRow");
+        assert_eq!(label.prefix(), "item:");
+    }
+
+    #[test]
+    fn a_line_break_in_the_name_appears_as_one_space() {
+        assert_eq!(
+            tree_label(Namespace::Item, "ListItem", "Line 1\nLine 2").text(),
+            r#"item:ListItem "Line 1 Line 2""#
+        );
+    }
+
+    #[test]
+    fn another_control_character_in_the_name_appears_escaped() {
+        assert_eq!(tree_label(Namespace::Control, "Text", "A\tB").text(), r#"Text "A\x09B""#);
+    }
+
+    #[test]
+    fn the_result_list_labels_a_node_like_the_tree() {
+        let node = MockNode::with_role("node", Namespace::Item, "ListItem", "Item 1") as Arc<dyn UiNode>;
+        let tree = UiNodeData::new(Arc::clone(&node));
+        tree.preload_label();
+
+        let result = SearchResultItem::from_evaluation_item(&EvaluationItem::Node(node));
+
+        assert_eq!(result.display_label(), r#"item:ListItem "Item 1""#);
+        assert_eq!(result.node_label(), tree.cached_label().as_ref());
+    }
 
     #[test]
     fn graft_chain_nests_the_subtree_and_dedupes_the_top() {

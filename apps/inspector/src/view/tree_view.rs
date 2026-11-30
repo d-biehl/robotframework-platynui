@@ -12,12 +12,15 @@
 
 use eframe::egui;
 
+use crate::model::tree_data::NodeLabel;
+use crate::view::node_label::{LabelLook, node_label_job};
+
 // ── Data trait ───────────────────────────────────────────────────────────────
 
 /// Trait that tree row data must implement to be displayed by [`TreeView`].
 pub trait TreeRowData {
     /// Display label for the row.
-    fn label(&self) -> &str;
+    fn label(&self) -> &NodeLabel;
     /// Nesting depth (0 = root).
     fn depth(&self) -> usize;
     /// Whether this node has children (shows disclosure triangle).
@@ -193,14 +196,14 @@ impl<'a, R: TreeRowData> TreeView<'a, R> {
                         };
 
                         // ── Label ────────────────────────────────────
-                        let mut text = egui::RichText::new(row.label());
-                        if !row.is_valid() {
-                            text = text.strikethrough().color(egui::Color32::from_gray(150));
-                        }
-                        if is_selected {
-                            text = text.strong();
-                        }
-                        ui.label(text);
+                        let look = if !row.is_valid() {
+                            LabelLook::Invalid
+                        } else if is_selected {
+                            LabelLook::Strong
+                        } else {
+                            LabelLook::Plain
+                        };
+                        ui.label(node_label_job(row.label(), look, ui.style(), ui.text_valign()));
 
                         if row.is_loading() {
                             ui.add_space(4.0);

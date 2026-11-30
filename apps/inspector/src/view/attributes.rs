@@ -9,8 +9,9 @@ use egui_extras::{Column, TableBuilder};
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
-use crate::model::tree_data::{DisplayAttribute, xpath_attribute_name};
+use crate::model::tree_data::{DisplayAttribute, NodeLabel, xpath_attribute_name};
 
+use super::node_label::{LabelLook, node_label_job};
 use super::tree_view::paint_chevron;
 
 const ATTRIBUTE_NAME_COLUMN_WIDTH: f32 = 180.0;
@@ -79,7 +80,7 @@ pub enum AttributesViewMode {
 #[allow(clippy::too_many_lines)]
 pub fn show_attributes(
     ui: &mut egui::Ui,
-    selected_label: &str,
+    selected_label: &NodeLabel,
     attributes: &[DisplayAttribute],
     sort_state: &mut AttributesSortState,
     view_mode: &mut AttributesViewMode,
@@ -92,7 +93,7 @@ pub fn show_attributes(
         return;
     }
 
-    ui.strong(selected_label);
+    ui.label(node_label_job(selected_label, LabelLook::Strong, ui.style(), ui.text_valign()));
     ui.separator();
 
     ui.horizontal(|ui| {

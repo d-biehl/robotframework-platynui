@@ -45,9 +45,12 @@ Persistent Segment Shows The Armed Picker State
     END
 
 Completed Pick Announces The Picked Element
-    [Documentation]    A completed pick produces a transient "Picked: …" message identifying the
-    ...    element while the persistent armed segment stays visible — both segments at once.
+    [Documentation]    A completed pick produces a transient "Picked: …" message naming the element
+    ...    with its tree label — the role as a locator writes it (XPath ``name()``) and the quoted
+    ...    name — while the persistent armed segment stays visible: both segments at once.
     Lay Windows Out Side By Side    ${WINDOW}
+    ${role}=    BM.Query    name(${WINDOW}//*[@Id="btn-click-me"])    only_first=${True}
+    ${name}=    BM.Get Attribute Value    ${WINDOW}//*[@Id="btn-click-me"]    Name
     ${bounds}=    BM.Get Attribute Value    ${WINDOW}//*[@Id="btn-click-me"]    Bounds
     VAR    ${cx}    ${{ $bounds.x + $bounds.width / 2 }}
     VAR    ${cy}    ${{ $bounds.y + $bounds.height / 2 }}
@@ -72,7 +75,7 @@ Completed Pick Announces The Picked Element
         BM.Keyboard Release    ${None}    <Ctrl+Alt+Shift>
     END
     TRY
-        BM.Wait Until Exists    ${INSP_WIN}//*[contains(@Name,"Picked:") and contains(@Name,"Click Me")]
+        BM.Wait Until Exists    ${INSP_WIN}//*[@Name='Picked: ${role} "${name}"']
         # The persistent segment is still there alongside the transient message.
         BM.Wait Until Exists    ${INSP_WIN}//*[contains(@Name,"armed") and contains(@Name,"Ctrl+Alt+Shift")]
     FINALLY
