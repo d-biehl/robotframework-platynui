@@ -125,6 +125,25 @@ class PinnedElementGoneError(BareMetalError):
     """
 
 
+class PointOutsideVisiblePartError(BareMetalError):
+    """Raised when a pointer keyword aimed at an element would act on a point that cannot be seen.
+
+    The point is checked against the element's ``VisibleBounds``, the part of the element its
+    containers and the screen leave visible. A point in the clipped part would land on whatever
+    lies there instead, so the keyword fails before the pointer moves.
+    """
+
+    def __init__(self, point: Point, element: str, visible: Rect) -> None:
+        self.point = point
+        self.visible = visible
+        where = (
+            'nothing of it can be seen'
+            if visible.is_empty()
+            else f'its visible part is {visible.x:g},{visible.y:g} {visible.width:g}x{visible.height:g}'
+        )
+        super().__init__(f'The point ({point.x:g}, {point.y:g}) lies outside the visible part of {element}: {where}.')
+
+
 class UnsharableRootError(BareMetalError):
     """Raised when a root pinning an element is set at a scope that outlives its runtime.
 
@@ -618,9 +637,30 @@ def _scroll_delta(direction: ScrollDirection, ticks: int) -> tuple[float, float]
 # Where a pointer keyword's point came from, as its action line names it.
 _FROM_ACTIVATION_POINT = 'its activation point'
 _FROM_BOUNDS_CENTER = 'the center of its bounds'
+_FROM_VISIBLE_CENTER = 'the center of its visible part'
 _FROM_OFFSET = 'an offset from its top-left corner'
 _FROM_ABSOLUTE = 'absolute coordinates'
 _AT_POINTER = 'the current pointer position'
+
+
+def _visible_bounds(node: UiNode) -> Rect | None:
+    """The element's ``VisibleBounds``, or ``None`` when its provider does not report them."""
+    try:
+        value = node.attribute('VisibleBounds')
+    except AttributeNotFoundError:
+        return None
+    return value if isinstance(value, Rect) else None
+
+
+def _ensure_in_visible_part(node: UiNode, point: Point) -> None:
+    """Refuse a point that lies outside the element's visible part (spec ``pointer-element-targeting``).
+
+    The left and top edges belong to the visible part, the right and bottom edges do not. An
+    element whose provider reports no ``VisibleBounds`` is not checked.
+    """
+    visible = _visible_bounds(node)
+    if visible is not None and not visible.contains(point):
+        raise PointOutsideVisiblePartError(point, _element_text(node), visible)
 
 
 def _describe(node: UiNode | None) -> str | None:
@@ -765,8 +805,17 @@ class BareMetal(OurDynamicCore):
     | ``@Role`` | the element's kind, the same name you use for it in a path |
     | ``@Bounds`` | the element's screen rectangle |
     | ``@IsVisible`` | whether the element is currently shown |
+    | ``@IsInView`` | whether any part of the element can be seen right now |
+    | ``@VisibleBounds`` | the part of ``@Bounds`` that can be seen; empty when nothing of it can |
     | ``@IsEnabled`` | whether the element can be interacted with |
     | ``@IsFocused`` | whether the element currently holds the keyboard focus |
+
+    ``@IsVisible`` and ``@IsInView`` answer different questions. ``@IsVisible`` says whether the
+    application shows the element at all; ``@IsInView`` says whether any part of it lies inside what
+    its window, the scroll areas around it and the screen leave visible. A tab scrolled out of its tab
+    bar is visible but not in view; a tab cut off by the edge of its tab bar is in view, and its
+    ``@VisibleBounds`` tell which part of it can be seen. An element inside a closed dialog is in
+    view neither. Neither attribute notices another window or a popup lying on top of the element.
 
     These few are *standard*: PlatynUI gives them the same name on every platform, so a path that
     filters on ``@Name`` or ``@IsEnabled`` behaves the same on Windows and on Linux. They are not
@@ -2309,19 +2358,23 @@ class BareMetal(OurDynamicCore):
                     y = activation_point.y
                     source = _FROM_ACTIVATION_POINT
                 else:
-                    # No ActivationPoint (e.g. containers/aggregates like Desktop):
-                    # fall back to the center of the element's bounds.
-                    try:
-                        bounds = target_node.attribute('Bounds')
-                    except AttributeNotFoundError:
-                        bounds = None
-                    if not isinstance(bounds, Rect):
-                        raise TypeError('Node has neither an ActivationPoint nor Bounds to target')
-
-                    center = bounds.center()
+                    # No ActivationPoint (e.g. containers/aggregates like Desktop): the center
+                    # of the element's visible part, or of its bounds when it reports none.
+                    visible = _visible_bounds(target_node)
+                    if visible is not None and not visible.is_empty():
+                        center = visible.center()
+                        source = _FROM_VISIBLE_CENTER
+                    else:
+                        try:
+                            bounds = target_node.attribute('Bounds')
+                        except AttributeNotFoundError:
+                            bounds = None
+                        if not isinstance(bounds, Rect):
+                            raise TypeError('Node has neither an ActivationPoint nor Bounds to target')
+                        center = bounds.center()
+                        source = _FROM_BOUNDS_CENTER
                     x = center.x
                     y = center.y
-                    source = _FROM_BOUNDS_CENTER
 
             # Relative coordinates provided: offset from node bounds
             elif x is not None and y is not None:
@@ -2340,7 +2393,10 @@ class BareMetal(OurDynamicCore):
         if x is None or y is None:
             return None, _AT_POINTER
 
-        return Point(x, y), source
+        point = Point(x, y)
+        if target_node is not None:
+            _ensure_in_visible_part(target_node, point)
+        return point, source
 
     @keyword
     def pointer_click(
@@ -2358,10 +2414,16 @@ class BareMetal(OurDynamicCore):
 
         The pointer keywords work out where to act from the element and the optional ``x``/``y``:
         with an element and no ``x``/``y`` the click lands on the element itself (its activation
-        point, or the center of its bounds if it has none); with ``x``/``y`` as well, they are an
-        offset from the element's top-left corner; with ``x``/``y`` and no element they are absolute
-        screen coordinates; with neither, the click happens at the current pointer position. The
-        other pointer keywords target the same way.
+        point, or the center of its visible part if it has none); with ``x``/``y`` as well, they are
+        an offset from the element's top-left corner; with ``x``/``y`` and no element they are
+        absolute screen coordinates; with neither, the click happens at the current pointer position.
+        The other pointer keywords target the same way.
+
+        A point worked out from an element must lie in the part of the element that can be seen
+        (``@VisibleBounds``). An offset into a part that is scrolled or clipped away, or an element
+        of which nothing can be seen, makes the keyword fail before the pointer moves, instead of
+        acting on whatever lies at that point. To act on such a point deliberately, give absolute
+        screen coordinates without an element.
 
         Args:
             descriptor: Optional element to click — a selector or an element from `Query`.
