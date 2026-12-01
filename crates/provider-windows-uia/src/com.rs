@@ -15,8 +15,8 @@ use std::sync::Mutex;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationTreeWalker, UIA_AutomationIdPropertyId,
-    UIA_ControlTypePropertyId, UIA_IsContentElementPropertyId, UIA_IsControlElementPropertyId, UIA_ProcessIdPropertyId,
-    UIA_RuntimeIdPropertyId,
+    UIA_ControlTypePropertyId, UIA_IsSelectionItemPatternAvailablePropertyId, UIA_NativeWindowHandlePropertyId,
+    UIA_ProcessIdPropertyId, UIA_RuntimeIdPropertyId,
 };
 
 thread_local! {
@@ -116,7 +116,7 @@ pub fn raw_walker() -> Result<IUIAutomationTreeWalker, crate::error::UiaError> {
 }
 
 /// Returns a cached `IUIAutomationCacheRequest` pre-loaded with properties needed during tree
-/// traversal: `ProcessId`, `ControlType`, `IsControlElement`, `IsContentElement`, `AutomationId`,
+/// traversal: `ProcessId`, `ControlType`, `IsSelectionItemPatternAvailable`, `NativeWindowHandle`, `AutomationId`,
 /// and `RuntimeId`. Using `BuildCache` walker methods with this request fetches all properties
 /// in a single cross-process call per element rather than one call per property.
 /// Clears all thread-local COM singletons on the calling thread.
@@ -148,8 +148,8 @@ pub fn traversal_cache_request() -> Result<IUIAutomationCacheRequest, crate::err
         unsafe {
             let _ = req.AddProperty(UIA_ProcessIdPropertyId);
             let _ = req.AddProperty(UIA_ControlTypePropertyId);
-            let _ = req.AddProperty(UIA_IsControlElementPropertyId);
-            let _ = req.AddProperty(UIA_IsContentElementPropertyId);
+            let _ = req.AddProperty(UIA_IsSelectionItemPatternAvailablePropertyId);
+            let _ = req.AddProperty(UIA_NativeWindowHandlePropertyId);
             let _ = req.AddProperty(UIA_AutomationIdPropertyId);
             let _ = req.AddProperty(UIA_RuntimeIdPropertyId);
         }

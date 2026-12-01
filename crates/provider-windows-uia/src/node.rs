@@ -10,14 +10,15 @@ use std::sync::{Arc, Mutex, Weak};
 // no name cache atomics needed
 
 use platynui_core::platform::{JavaClassifier, WindowId, java};
-use platynui_core::types::{Point as UiPoint, Rect};
+use platynui_core::types::Rect;
 use platynui_core::ui::attribute_names::{application, common, text_content, text_editable};
 use platynui_core::ui::pattern::{
     ActivatableAction, CloseableAction, FocusableAction, MaximizableAction, MinimizableAction, MovableAction,
     PatternError, ResizableAction, ResponsiveAction, RestorableAction, UiPattern,
 };
 use platynui_core::ui::{
-    Namespace, PatternName, RuntimeId, UiAttribute, UiNode, UiValue, pattern_names, supported_patterns_value,
+    Namespace, PatternName, RuntimeId, UiAttribute, UiNode, UiValue, fallback_activation_point, is_in_view,
+    pattern_names, supported_patterns_value, visible_part,
 };
 use platynui_process::{ProcessAttribute, ProcessIdentity};
 use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
@@ -119,9 +120,13 @@ pub struct UiaNode {
     has_text_surface: std::sync::OnceLock<bool>,
     // Cached: is that text editable? Gates the TextEditable capability marker.
     is_text_editable: std::sync::OnceLock<bool>,
-    // Cached namespace, control type, and automation id — avoid repeated cross-process COM calls.
-    ns_cell: std::sync::OnceLock<Namespace>,
+    // Cached namespace and role, control type, and automation id — avoid repeated
+    // cross-process COM calls.
+    kind_cell: std::sync::OnceLock<(Namespace, &'static str)>,
     ct_cell: std::sync::OnceLock<i32>,
+    // The element's own native window handle, if it has one (`HWND` as an integer, so the
+    // node stays `Send`).
+    hwnd_cell: std::sync::OnceLock<Option<isize>>,
     id_cell: std::sync::OnceLock<Option<String>>,
     description_cell: std::sync::OnceLock<Option<String>>,
     /// Java-app classifier from the platform bundle; set only on nodes created
@@ -149,8 +154,9 @@ impl UiaNode {
             is_keyboard_focusable: std::sync::OnceLock::new(),
             has_text_surface: std::sync::OnceLock::new(),
             is_text_editable: std::sync::OnceLock::new(),
-            ns_cell: std::sync::OnceLock::new(),
+            kind_cell: std::sync::OnceLock::new(),
             ct_cell: std::sync::OnceLock::new(),
+            hwnd_cell: std::sync::OnceLock::new(),
             id_cell: std::sync::OnceLock::new(),
             description_cell: std::sync::OnceLock::new(),
             java_classifier: Mutex::new(None),
@@ -227,18 +233,62 @@ impl UiaNode {
         child.hold_parent(app);
     }
 
+    /// The node's namespace and role, decided by its control type (spec `menu-item-namespace`).
+    fn kind(&self) -> (Namespace, &'static str) {
+        *self.kind_cell.get_or_init(|| {
+            let ct = *self.ct_cell.get_or_init(|| crate::map::get_control_type(&self.elem).unwrap_or(0));
+            let selectable = crate::map::is_tree(ct) && crate::map::supports_selection_item(&self.elem, false);
+            crate::map::namespace_and_role(ct, selectable)
+        })
+    }
+
+    /// The element's own native window handle, if UI Automation reports one.
+    fn native_window_handle(&self) -> Option<windows::Win32::Foundation::HWND> {
+        let handle = *self.hwnd_cell.get_or_init(|| {
+            // SAFETY: read-only property query on a valid UIA element.
+            unsafe { self.elem.CurrentNativeWindowHandle() }
+                .ok()
+                .filter(|hwnd| !hwnd.0.is_null())
+                .map(|hwnd| hwnd.0 as isize)
+        });
+        handle.map(|handle| windows::Win32::Foundation::HWND(handle as *mut core::ffi::c_void))
+    }
+
+    /// Whether the node lies outside its parent's bounds and inside a popup window of its
+    /// process that does not contain its parent: the entries of a `WinForms` menu, listed below
+    /// the item that opened the menu (design D2 of the change `element-visible-bounds`).
+    fn lies_in_popup_beside_parent(&self) -> bool {
+        let Some(bounds) = crate::map::get_bounding_rect(&self.elem).ok().filter(|bounds| !bounds.is_empty()) else {
+            return false;
+        };
+        let Some(parent) = self.parent().and_then(|parent| parent.upgrade()) else {
+            return false;
+        };
+        let parent_bounds = match parent.attribute(Namespace::Control, "Bounds").map(|attr| attr.value()) {
+            Some(UiValue::Rect(parent_bounds)) if !parent_bounds.is_empty() => parent_bounds,
+            _ => return false,
+        };
+        if crate::popups::rect_contains(parent_bounds, bounds) {
+            return false;
+        }
+        process_id(&self.elem).is_some_and(|pid| {
+            crate::popups::popup_rects(pid).into_iter().any(|popup| {
+                crate::popups::rect_contains(popup, bounds) && !crate::popups::rect_contains(popup, parent_bounds)
+            })
+        })
+    }
+
     /// Eagerly populate `OnceLock` caches from element cached properties.
     pub(crate) fn populate_cached_properties(&self) {
         let elem = &self.elem;
-        let _ = self.ns_cell.get_or_init(|| unsafe {
-            let is_control = elem.CachedIsControlElement().map_or(true, windows::core::BOOL::as_bool);
-            if is_control {
-                return Namespace::Control;
-            }
-            let is_content = elem.CachedIsContentElement().is_ok_and(windows::core::BOOL::as_bool);
-            if is_content { Namespace::Item } else { Namespace::Control }
+        let ct = *self.ct_cell.get_or_init(|| unsafe { elem.CachedControlType().map_or(0, |value| value.0) });
+        let _ = self.kind_cell.get_or_init(|| {
+            let selectable = crate::map::is_tree(ct) && crate::map::supports_selection_item(elem, true);
+            crate::map::namespace_and_role(ct, selectable)
         });
-        let _ = self.ct_cell.get_or_init(|| unsafe { elem.CachedControlType().map_or(0, |value| value.0) });
+        let _ = self.hwnd_cell.get_or_init(|| {
+            unsafe { elem.CachedNativeWindowHandle() }.ok().filter(|hwnd| !hwnd.0.is_null()).map(|hwnd| hwnd.0 as isize)
+        });
         let _ = self.id_cell.get_or_init(|| unsafe {
             match elem.CachedAutomationId() {
                 Ok(bstr) => {
@@ -414,18 +464,16 @@ impl UiaNode {
 
 impl UiNode for UiaNode {
     fn namespace(&self) -> Namespace {
-        *self.ns_cell.get_or_init(|| unsafe {
-            let is_control = self.elem.CurrentIsControlElement().map_or(true, windows::core::BOOL::as_bool);
-            if is_control {
-                return Namespace::Control;
-            }
-            let is_content = self.elem.CurrentIsContentElement().is_ok_and(windows::core::BOOL::as_bool);
-            if is_content { Namespace::Item } else { Namespace::Control }
-        })
+        self.kind().0
     }
     fn role(&self) -> &str {
-        let ct = *self.ct_cell.get_or_init(|| crate::map::get_control_type(&self.elem).unwrap_or(0));
-        crate::map::control_type_to_role(ct)
+        self.kind().1
+    }
+    /// A window of its own (spec `element-visible-area`): the element has a native window
+    /// handle that is a top-level window, or it lies outside its parent inside a popup window
+    /// of its process.
+    fn is_own_window(&self) -> bool {
+        self.native_window_handle().is_some_and(crate::popups::is_top_level) || self.lies_in_popup_beside_parent()
     }
     fn name(&self) -> String {
         crate::map::get_name(&self.elem).unwrap_or_default()
@@ -506,9 +554,17 @@ impl UiNode for UiaNode {
                     Some(Arc::new(RuntimeIdAttr { rid: self.runtime_id().as_str().to_string() }) as Arc<dyn UiAttribute>)
                 }
                 "Bounds" => Some(Arc::new(BoundsAttr { elem: elem.clone() }) as Arc<dyn UiAttribute>),
-                "ActivationPoint" => Some(Arc::new(ActivationPointAttr { elem: elem.clone() }) as Arc<dyn UiAttribute>),
+                "VisibleBounds" => {
+                    Some(Arc::new(VisibleBoundsAttr { owner: self.self_weak.get().cloned(), elem: elem.clone() })
+                        as Arc<dyn UiAttribute>)
+                }
+                "ActivationPoint" => {
+                    Some(Arc::new(ActivationPointAttr { owner: self.self_weak.get().cloned(), elem: elem.clone() })
+                        as Arc<dyn UiAttribute>)
+                }
                 "IsEnabled" => Some(Arc::new(IsEnabledAttr { elem: elem.clone() }) as Arc<dyn UiAttribute>),
-                "IsInView" => Some(Arc::new(IsInViewAttr { elem: elem.clone() }) as Arc<dyn UiAttribute>),
+                "IsInView" => Some(Arc::new(IsInViewAttr { owner: self.self_weak.get().cloned(), elem: elem.clone() })
+                    as Arc<dyn UiAttribute>),
                 "IsVisible" => Some(Arc::new(IsVisibleAttr { elem: elem.clone() }) as Arc<dyn UiAttribute>),
                 "IsFocused" => Some(Arc::new(IsFocusedAttr { elem: elem.clone() }) as Arc<dyn UiAttribute>),
                 "Text" if self.has_text_surface() => {
@@ -1013,7 +1069,40 @@ impl UiAttribute for IsEnabledAttr {
 unsafe impl Send for IsEnabledAttr {}
 unsafe impl Sync for IsEnabledAttr {}
 
+struct VisibleBoundsAttr {
+    owner: Option<Weak<dyn UiNode>>,
+    elem: windows::Win32::UI::Accessibility::IUIAutomationElement,
+}
+impl UiAttribute for VisibleBoundsAttr {
+    fn namespace(&self) -> Namespace {
+        Namespace::Control
+    }
+    fn name(&self) -> &'static str {
+        "VisibleBounds"
+    }
+    /// The part of the bounds that can be seen, from the shared computation over the ancestors
+    /// (spec `element-visible-area`).
+    fn value(&self) -> UiValue {
+        let bounds = crate::map::get_bounding_rect(&self.elem).unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
+        UiValue::from(visible_bounds_of(self.owner.as_ref(), bounds))
+    }
+}
+unsafe impl Send for VisibleBoundsAttr {}
+unsafe impl Sync for VisibleBoundsAttr {}
+
+/// `bounds` clipped to the area the ancestors of `owner` leave visible; `bounds` itself when the
+/// node is gone.
+fn visible_bounds_of(owner: Option<&Weak<dyn UiNode>>, bounds: Rect) -> Rect {
+    owner.and_then(Weak::upgrade).map_or(bounds, |node| visible_part(node.as_ref(), bounds))
+}
+
+/// The id of the element's process, if UI Automation reports one.
+fn process_id(elem: &windows::Win32::UI::Accessibility::IUIAutomationElement) -> Option<u32> {
+    crate::map::get_process_id(elem).ok().and_then(|pid| u32::try_from(pid).ok())
+}
+
 struct IsInViewAttr {
+    owner: Option<Weak<dyn UiNode>>,
     elem: windows::Win32::UI::Accessibility::IUIAutomationElement,
 }
 impl UiAttribute for IsInViewAttr {
@@ -1023,14 +1112,21 @@ impl UiAttribute for IsInViewAttr {
     fn name(&self) -> &'static str {
         "IsInView"
     }
+    /// Visible and something of it can be seen (spec `element-visible-area`); UI Automation's
+    /// `IsOffscreen` only when the node is gone.
     fn value(&self) -> UiValue {
-        UiValue::from(crate::map::get_is_in_view(&self.elem).unwrap_or(true))
+        let in_view = match self.owner.as_ref().and_then(Weak::upgrade) {
+            Some(node) => is_in_view(node.as_ref()).unwrap_or(false),
+            None => !crate::map::get_is_offscreen(&self.elem).unwrap_or(false),
+        };
+        UiValue::from(in_view)
     }
 }
 unsafe impl Send for IsInViewAttr {}
 unsafe impl Sync for IsInViewAttr {}
 
 struct ActivationPointAttr {
+    owner: Option<Weak<dyn UiNode>>,
     elem: windows::Win32::UI::Accessibility::IUIAutomationElement,
 }
 impl UiAttribute for ActivationPointAttr {
@@ -1040,12 +1136,14 @@ impl UiAttribute for ActivationPointAttr {
     fn name(&self) -> &'static str {
         "ActivationPoint"
     }
+    /// UI Automation's clickable point; when it has none, the centre of the visible part
+    /// (spec `element-visible-area`).
     fn value(&self) -> UiValue {
-        let p = crate::map::get_clickable_point(&self.elem).ok().unwrap_or_else(|| {
-            let r = crate::map::get_bounding_rect(&self.elem).unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
-            UiPoint::new(r.x() + r.width() / 2.0, r.y() + r.height() / 2.0)
+        let point = crate::map::get_clickable_point(&self.elem).ok().unwrap_or_else(|| {
+            let bounds = crate::map::get_bounding_rect(&self.elem).unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
+            fallback_activation_point(bounds, visible_bounds_of(self.owner.as_ref(), bounds))
         });
-        UiValue::from(p)
+        UiValue::from(point)
     }
 }
 unsafe impl Send for ActivationPointAttr {}
@@ -1061,10 +1159,21 @@ impl UiAttribute for IsVisibleAttr {
     fn name(&self) -> &'static str {
         "IsVisible"
     }
+    /// Not offscreen, whatever the rectangle: a container without geometry, such as an egui
+    /// panel through AccessKit, reports an empty one and is still shown. A node UI Automation
+    /// reports as offscreen counts as visible when it lies entirely inside a popup window of its
+    /// process: `WinForms` reports most entries of an open menu as offscreen (spec
+    /// `element-visible-area`).
     fn value(&self) -> UiValue {
-        let in_view = crate::map::get_is_in_view(&self.elem).unwrap_or(true);
-        let r = crate::map::get_bounding_rect(&self.elem).unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
-        UiValue::from(in_view && r.width() > 0.0 && r.height() > 0.0)
+        if !crate::map::get_is_offscreen(&self.elem).unwrap_or(false) {
+            return UiValue::from(true);
+        }
+        let bounds = crate::map::get_bounding_rect(&self.elem).unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
+        let in_popup = !bounds.is_empty()
+            && process_id(&self.elem).is_some_and(|pid| {
+                crate::popups::popup_rects(pid).into_iter().any(|popup| crate::popups::rect_contains(popup, bounds))
+            });
+        UiValue::from(in_popup)
     }
 }
 unsafe impl Send for IsVisibleAttr {}
@@ -1073,7 +1182,7 @@ unsafe impl Sync for IsVisibleAttr {}
 /// Iterator index at which the fixed standard attributes end and the dynamic
 /// `native:` property stream begins. Adding a standard attribute means bumping
 /// this — the streaming logic below keys the exhaustion checks on it.
-const NATIVE_ATTR_IDX: u8 = 22;
+const NATIVE_ATTR_IDX: u8 = 23;
 
 struct AttrsIter {
     idx: u8,
@@ -1141,9 +1250,13 @@ impl Iterator for AttrsIter {
                 }
                 4 => Some(Arc::new(RuntimeIdAttr { rid: self.rid_str.clone() }) as Arc<dyn UiAttribute>),
                 5 => Some(Arc::new(BoundsAttr { elem: elem.clone() }) as Arc<dyn UiAttribute>),
-                6 => Some(Arc::new(ActivationPointAttr { elem: elem.clone() }) as Arc<dyn UiAttribute>),
+                6 => Some(Arc::new(ActivationPointAttr { owner: self.owner.clone(), elem: elem.clone() })
+                    as Arc<dyn UiAttribute>),
                 7 => Some(Arc::new(IsEnabledAttr { elem: elem.clone() }) as Arc<dyn UiAttribute>),
-                8 => Some(Arc::new(IsInViewAttr { elem: elem.clone() }) as Arc<dyn UiAttribute>),
+                8 => {
+                    Some(Arc::new(IsInViewAttr { owner: self.owner.clone(), elem: elem.clone() })
+                        as Arc<dyn UiAttribute>)
+                }
                 9 => Some(Arc::new(IsVisibleAttr { elem: elem.clone() }) as Arc<dyn UiAttribute>),
                 10 => Some(Arc::new(IsFocusedAttr { elem: elem.clone() }) as Arc<dyn UiAttribute>),
                 11 => {
@@ -1217,6 +1330,8 @@ impl Iterator for AttrsIter {
                         None
                     }
                 }
+                22 => Some(Arc::new(VisibleBoundsAttr { owner: self.owner.clone(), elem: elem.clone() })
+                    as Arc<dyn UiAttribute>),
                 // Native property attributes (dynamic): build once, then stream
                 NATIVE_ATTR_IDX => {
                     if self.native_cache.is_none() {

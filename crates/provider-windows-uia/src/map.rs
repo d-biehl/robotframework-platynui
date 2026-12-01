@@ -4,7 +4,7 @@
 
 use platynui_core::types::Point as UiPoint;
 use platynui_core::types::Rect;
-use platynui_core::ui::UiValue;
+use platynui_core::ui::{Namespace, UiValue};
 use std::sync::OnceLock;
 use windows::Win32::Foundation::POINT;
 use windows::Win32::Foundation::{DECIMAL, VARIANT_BOOL};
@@ -80,9 +80,52 @@ use windows::core::Interface;
 
 // Use VARENUM constants from the windows crate instead of redefining magic numbers
 
-/// Maps UIA `ControlType` IDs to `PlatynUI` role names.
-/// Namespace wird an anderer Stelle bestimmt (IsControlElement/IsContentElement),
-/// daher liefert diese Funktion nur die Role.
+/// The control types whose elements are entries of a collection, exposed in the `item`
+/// namespace (spec `menu-item-namespace`).
+const ENTRY_CONTROL_TYPES: [i32; 5] = [
+    UIA_ListItemControlTypeId.0,
+    UIA_TreeItemControlTypeId.0,
+    UIA_TabItemControlTypeId.0,
+    UIA_DataItemControlTypeId.0,
+    UIA_HeaderItemControlTypeId.0,
+];
+
+/// The namespace and role of an element of `control_type`, decided by the control type alone,
+/// whatever UI Automation reports as `IsControlElement` (spec `menu-item-namespace`).
+/// `selectable` tells whether the element supports the `SelectionItem` pattern: a `Tree` that
+/// does is a node of a `WinForms` tree on .NET Framework, which reports its nodes with the tree's
+/// control type, and becomes a `TreeItem`.
+pub fn namespace_and_role(control_type: i32, selectable: bool) -> (Namespace, &'static str) {
+    if is_tree(control_type) && selectable {
+        return (Namespace::Item, "TreeItem");
+    }
+    let namespace = if ENTRY_CONTROL_TYPES.contains(&control_type) { Namespace::Item } else { Namespace::Control };
+    (namespace, control_type_to_role(control_type))
+}
+
+/// Whether `control_type` is `Tree`, the only control type [`namespace_and_role`] needs the
+/// `SelectionItem` pattern for.
+pub fn is_tree(control_type: i32) -> bool {
+    control_type == UIA_TreeControlTypeId.0
+}
+
+/// Whether the element supports the `SelectionItem` pattern, from the properties cached while
+/// walking the tree (`cached`) or asked for now.
+pub fn supports_selection_item(elem: &IUIAutomationElement, cached: bool) -> bool {
+    let value = unsafe {
+        if cached {
+            elem.GetCachedPropertyValue(UIA_IsSelectionItemPatternAvailablePropertyId)
+        } else {
+            elem.GetCurrentPropertyValue(UIA_IsSelectionItemPatternAvailablePropertyId)
+        }
+    };
+    value.is_ok_and(|var| unsafe {
+        var.Anonymous.Anonymous.vt.0 == VT_BOOL.0 && var.Anonymous.Anonymous.Anonymous.boolVal.as_bool()
+    })
+}
+
+/// Maps UIA `ControlType` IDs to `PlatynUI` role names. The namespace is decided by
+/// [`namespace_and_role`].
 pub fn control_type_to_role(control_type: i32) -> &'static str {
     match control_type {
         x if x == UIA_ButtonControlTypeId.0 => "Button",
@@ -342,10 +385,10 @@ pub fn get_is_enabled(elem: &IUIAutomationElement) -> Result<bool, crate::error:
     }
 }
 
-pub fn get_is_in_view(elem: &IUIAutomationElement) -> Result<bool, crate::error::UiaError> {
+pub fn get_is_offscreen(elem: &IUIAutomationElement) -> Result<bool, crate::error::UiaError> {
     unsafe {
         crate::error::uia_api("IUIAutomationElement::CurrentIsOffscreen", elem.CurrentIsOffscreen())
-            .map(|b| !b.as_bool())
+            .map(windows::core::BOOL::as_bool)
     }
 }
 
@@ -979,6 +1022,60 @@ unsafe fn variant_to_ui_value(variant: &VARIANT) -> Option<UiValue> {
             }
         }
         _ => None,
+    }
+}
+
+/// Spec `menu-item-namespace`: UI Automation's entries are items by their control type.
+#[cfg(test)]
+mod namespace_tests {
+    use super::namespace_and_role;
+    use platynui_core::ui::Namespace;
+    use windows::Win32::UI::Accessibility::{
+        UIA_ButtonControlTypeId, UIA_DataItemControlTypeId, UIA_HeaderControlTypeId, UIA_HeaderItemControlTypeId,
+        UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_MenuItemControlTypeId, UIA_TabControlTypeId,
+        UIA_TabItemControlTypeId, UIA_TreeControlTypeId, UIA_TreeItemControlTypeId, UIA_WindowControlTypeId,
+    };
+
+    #[test]
+    fn entries_of_a_collection_are_items() {
+        for (control_type, role) in [
+            (UIA_ListItemControlTypeId.0, "ListItem"),
+            (UIA_TreeItemControlTypeId.0, "TreeItem"),
+            (UIA_TabItemControlTypeId.0, "TabItem"),
+            (UIA_DataItemControlTypeId.0, "DataItem"),
+            (UIA_HeaderItemControlTypeId.0, "HeaderItem"),
+        ] {
+            assert_eq!(namespace_and_role(control_type, false), (Namespace::Item, role));
+            assert_eq!(namespace_and_role(control_type, true), (Namespace::Item, role));
+        }
+    }
+
+    #[test]
+    fn other_control_types_are_controls() {
+        for (control_type, role) in [
+            (UIA_MenuItemControlTypeId.0, "MenuItem"),
+            (UIA_ListControlTypeId.0, "List"),
+            (UIA_TreeControlTypeId.0, "Tree"),
+            (UIA_TabControlTypeId.0, "Tab"),
+            (UIA_HeaderControlTypeId.0, "Header"),
+            (UIA_ButtonControlTypeId.0, "Button"),
+            (UIA_WindowControlTypeId.0, "Window"),
+        ] {
+            assert_eq!(namespace_and_role(control_type, false), (Namespace::Control, role));
+        }
+    }
+
+    /// A `WinForms` tree on .NET Framework reports its nodes as `Tree`; only the nodes support
+    /// `SelectionItem`, the tree itself `Selection`.
+    #[test]
+    fn a_selectable_tree_is_a_tree_item() {
+        assert_eq!(namespace_and_role(UIA_TreeControlTypeId.0, true), (Namespace::Item, "TreeItem"));
+    }
+
+    #[test]
+    fn being_selectable_makes_no_other_control_an_item() {
+        assert_eq!(namespace_and_role(UIA_ListControlTypeId.0, true), (Namespace::Control, "List"));
+        assert_eq!(namespace_and_role(UIA_MenuItemControlTypeId.0, true), (Namespace::Control, "MenuItem"));
     }
 }
 

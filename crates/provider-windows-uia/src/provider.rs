@@ -50,7 +50,7 @@ struct ElementAndAppIter {
 
 /// `EnumWindows` callback: collects each top-level `HWND` into the `Vec` passed
 /// through `lparam`.
-unsafe extern "system" fn collect_hwnd(
+pub(crate) unsafe extern "system" fn collect_hwnd(
     hwnd: windows::Win32::Foundation::HWND,
     lparam: windows::Win32::Foundation::LPARAM,
 ) -> windows::core::BOOL {
