@@ -739,12 +739,13 @@ fn node_screen_bounds(node: &Arc<dyn UiNode>) -> Option<Rect> {
 /// such a node, since a shown child can live under a parent the toolkit reports
 /// as not visible.
 ///
-/// Gated on `Control:IsVisible` and, when the provider surfaces it,
-/// `Control:IsInView`. Both are excluded only when *explicitly* false: a
-/// missing or non-boolean value is treated as visible, so a provider that does
-/// not report the attribute does not make everything unpickable. (`IsInView`'s
-/// precise meaning is still being defined; excluding on an explicit `false`
-/// keeps this correct once it diverges from `IsVisible`.)
+/// Gated on `Control:IsVisible` and `Control:IsInView`. Both are excluded only
+/// when *explicitly* false: a missing or non-boolean value is treated as
+/// visible, so a provider that does not report the attribute does not make
+/// everything unpickable. `IsInView` is false exactly when nothing of the node
+/// can be seen (spec `element-visible-area`), so a tab scrolled out of its tab
+/// list, whose stale bounds may still cover the point, is skipped, while a
+/// partly visible node stays pickable.
 fn node_is_pickable(node: &Arc<dyn UiNode>) -> bool {
     use platynui_core::ui::{Namespace, UiValue, attribute_names::element};
     let is_false =

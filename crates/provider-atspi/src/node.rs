@@ -22,12 +22,15 @@ use platynui_core::ui::attribute_names::{
     activation_target, application, common, element, focusable, maximizable, minimizable, text_content,
     window_state as window_state_attr,
 };
+use platynui_core::ui::visible_area::empty_rect;
 use platynui_core::ui::{
-    ActivatableAction, CloseableAction, FocusableAction, MaximizableAction, MinimizableAction, MovableAction,
-    Namespace, PatternError, PatternName, ResizableAction, ResponsiveAction, RestorableAction, RuntimeId, UiAttribute,
-    UiNode, UiNodeExt, UiPattern, UiValue, pattern_names, supported_patterns_value,
+    ActivatableAction, CloseableAction, Evaluation, FocusableAction, MaximizableAction, MinimizableAction,
+    MovableAction, Namespace, PatternError, PatternName, ResizableAction, ResponsiveAction, RestorableAction,
+    RuntimeId, UiAttribute, UiNode, UiNodeExt, UiPattern, UiValue, VisibleArea, fallback_activation_point,
+    pattern_names, supported_patterns_value, visible_part,
 };
 use platynui_process::{ProcessAttribute, ProcessIdentity};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
@@ -315,6 +318,38 @@ impl AtspiNode {
         })
     }
 
+    /// Whether the platform shows this node as a window of its own (spec
+    /// `element-visible-area`), never decided by its role: a top-level window
+    /// or grafted popup of its application, a node on the AT-SPI popup layer
+    /// (GTK 3 and GTK 4 report it for their menus and drop-downs), or a node
+    /// whose bounds equal a popup the platform lists for its process (Qt
+    /// reports no popup layer and hangs its menus below the item that opened
+    /// them; the window system lists them all the same).
+    fn is_platform_window(&self) -> bool {
+        self.parent_is_application || self.is_on_popup_layer() || self.matches_listed_popup()
+    }
+
+    /// Whether this node's bounds equal a popup the platform lists for its
+    /// process, within a pixel per edge. Only a node that lies outside its
+    /// parent can be a popup hung below the widget that opened it, so the list
+    /// is read only for such a node, and at most once per query and process.
+    fn matches_listed_popup(&self) -> bool {
+        let sources = self.extent_sources();
+        let Some(bounds) = sources.resolve_extents().filter(|bounds| !bounds.is_empty()) else {
+            return false;
+        };
+        let parent_bounds = self.parent().and_then(|parent| parent.upgrade()).and_then(|parent| {
+            match parent.attribute(Namespace::Control, element::BOUNDS).map(|attr| attr.value()) {
+                Some(UiValue::Rect(rect)) => Some(rect),
+                _ => None,
+            }
+        });
+        if parent_bounds.is_some_and(|parent| rect_contains(parent, bounds)) {
+            return false;
+        }
+        listed_popups(&sources).is_some_and(|popups| popups.iter().any(|popup| same_rect(popup.bounds, bounds)))
+    }
+
     /// The geometry sources of this node, as its attributes read them.
     fn extent_sources(&self) -> LazyNodeData {
         LazyNodeData::new(
@@ -365,6 +400,10 @@ impl AtspiNode {
 }
 
 impl UiNode for AtspiNode {
+    fn is_own_window(&self) -> bool {
+        self.is_platform_window()
+    }
+
     fn namespace(&self) -> Namespace {
         self.resolve_role();
         *self.namespace.get().unwrap_or(&Namespace::Control)
@@ -1517,6 +1556,17 @@ impl Iterator for AttrsIter {
                         None
                     }
                 }
+                25 => {
+                    if self.supports_component {
+                        Some(Arc::new(LazyStdAttr {
+                            namespace: self.namespace,
+                            kind: StdAttrKind::VisibleBounds,
+                            ctx: self.ctx.clone(),
+                        }))
+                    } else {
+                        None
+                    }
+                }
                 // Yield lazy native properties — D-Bus is only called
                 // when the consumer invokes `.value()` on the attribute.
                 _ => {
@@ -1538,7 +1588,7 @@ impl Iterator for AttrsIter {
             if let Some(attr) = item {
                 return Some(attr);
             }
-            if self.idx > 25 {
+            if self.idx > 26 {
                 return None;
             }
         }
@@ -1631,6 +1681,18 @@ impl LazyNodeData {
                 })
             })
             .clone()
+    }
+
+    /// `control:VisibleBounds`: the node's bounds clipped to the area its
+    /// ancestors leave visible, by the shared computation (spec
+    /// `element-visible-area`). Not cached: it follows the ancestors'
+    /// geometry, which the computation shares within one query.
+    fn resolve_visible_bounds(&self) -> Rect {
+        let bounds = self.resolve_extents().unwrap_or_else(empty_rect);
+        match self.owner.as_ref().and_then(Weak::upgrade) {
+            Some(node) => visible_part(node.as_ref(), bounds),
+            None => VisibleArea::Unbounded.clip(bounds),
+        }
     }
 
     fn resolve_extents(&self) -> Option<Rect> {
@@ -1779,6 +1841,58 @@ impl ExtentSources for LazyNodeData {
     }
 }
 
+/// The popups the platform listed for each process during one query.
+type ListedPopups = (Evaluation, HashMap<u32, Option<Vec<PopupGeometry>>>);
+
+thread_local! {
+    /// The popups the platform listed per process, read once per query
+    /// (spec `element-visible-area`); replaced when the next query starts.
+    static LISTED_POPUPS: RefCell<Option<ListedPopups>> = const { RefCell::new(None) };
+}
+
+/// The platform's popups for the process of `sources`, shared between the
+/// nodes of the query running on this thread; read anew outside a query.
+fn listed_popups(sources: &LazyNodeData) -> Option<Vec<PopupGeometry>> {
+    let Some(query) = Evaluation::current() else {
+        return sources.popups();
+    };
+    let pid = sources.resolve_process_id()?;
+    let remembered = LISTED_POPUPS.with(|memo| {
+        memo.borrow().as_ref().filter(|(seen, _)| *seen == query).and_then(|(_, popups)| popups.get(&pid).cloned())
+    });
+    if let Some(popups) = remembered {
+        return popups;
+    }
+    let popups = sources.popups();
+    LISTED_POPUPS.with(|memo| {
+        let mut memo = memo.borrow_mut();
+        let by_process = match memo.as_mut() {
+            Some((seen, by_process)) if *seen == query => by_process,
+            _ => &mut memo.insert((query, HashMap::new())).1,
+        };
+        by_process.insert(pid, popups.clone());
+    });
+    popups
+}
+
+/// Whether `inner` lies inside `outer`, edges included.
+fn rect_contains(outer: Rect, inner: Rect) -> bool {
+    inner.left() >= outer.left()
+        && inner.top() >= outer.top()
+        && inner.right() <= outer.right()
+        && inner.bottom() <= outer.bottom()
+}
+
+/// Whether two rectangles agree within a pixel per edge, the rounding of the
+/// integer coordinates AT-SPI and the window system report.
+fn same_rect(a: Rect, b: Rect) -> bool {
+    const TOLERANCE: f64 = 1.0;
+    (a.left() - b.left()).abs() <= TOLERANCE
+        && (a.top() - b.top()).abs() <= TOLERANCE
+        && (a.right() - b.right()).abs() <= TOLERANCE
+        && (a.bottom() - b.bottom()).abs() <= TOLERANCE
+}
+
 /// Discriminant for lazily-evaluated standard attributes.
 #[derive(Clone, Copy)]
 enum StdAttrKind {
@@ -1789,6 +1903,7 @@ enum StdAttrKind {
     IsEnabled,
     IsVisible,
     IsInView,
+    VisibleBounds,
     IsFocused,
     SupportedPatterns,
     IsActive,
@@ -1826,6 +1941,7 @@ impl UiAttribute for LazyStdAttr {
             StdAttrKind::IsEnabled => element::IS_ENABLED,
             StdAttrKind::IsVisible => element::IS_VISIBLE,
             StdAttrKind::IsInView => element::IS_IN_VIEW,
+            StdAttrKind::VisibleBounds => element::VISIBLE_BOUNDS,
             StdAttrKind::IsFocused => focusable::IS_FOCUSED,
             StdAttrKind::SupportedPatterns => common::SUPPORTED_PATTERNS,
             StdAttrKind::IsActive => window_state_attr::IS_ACTIVE,
@@ -1846,8 +1962,10 @@ impl UiAttribute for LazyStdAttr {
                 UiValue::from(rect)
             }
             StdAttrKind::ActivationPoint => {
+                // AT-SPI has no clickable point: the center of the visible part
+                // (spec `element-visible-area`).
                 let rect = self.ctx.resolve_extents().unwrap_or_else(|| Rect::new(0.0, 0.0, 0.0, 0.0));
-                UiValue::from(rect.center())
+                UiValue::from(fallback_activation_point(rect, self.ctx.resolve_visible_bounds()))
             }
             StdAttrKind::IsEnabled => {
                 let enabled = self
@@ -1864,8 +1982,9 @@ impl UiAttribute for LazyStdAttr {
             StdAttrKind::IsInView => {
                 let visible =
                     self.ctx.resolve_state().is_some_and(|s| s.contains(State::Visible) || s.contains(State::Showing));
-                UiValue::from(visible)
+                UiValue::from(visible && !self.ctx.resolve_visible_bounds().is_empty())
             }
+            StdAttrKind::VisibleBounds => UiValue::from(self.ctx.resolve_visible_bounds()),
             StdAttrKind::IsFocused => {
                 let focused = self.ctx.resolve_state().is_some_and(|s| s.contains(State::Focused));
                 UiValue::from(focused)
