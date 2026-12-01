@@ -51,6 +51,8 @@ impl DesktopNode {
         attributes.push(attr(namespace, attribute_names::element::IS_VISIBLE, UiValue::from(true)));
         attributes.push(attr(namespace, attribute_names::element::IS_ENABLED, UiValue::from(true)));
         attributes.push(attr(namespace, attribute_names::element::IS_IN_VIEW, UiValue::from(true)));
+        // The desktop is the root of the visible area: all of it can be seen.
+        attributes.push(attr(namespace, attribute_names::element::VISIBLE_BOUNDS, UiValue::from(info.bounds)));
 
         // The display count is a `Vec` length (at most `isize::MAX`), so it always fits in i64.
         #[allow(clippy::cast_possible_wrap)]

@@ -21,10 +21,16 @@ pub mod pattern {
         pub const BOUNDS: &str = "Bounds";
         pub const IS_VISIBLE: &str = "IsVisible";
         pub const IS_ENABLED: &str = "IsEnabled";
-        /// Element is currently within its container's viewport (i.e. not
-        /// scrolled or clipped out of view). The positive complement to the
-        /// UIA `IsOffscreen` / AT-SPI `!Showing` flags.
+        /// Something of the element can be seen: it is visible and its
+        /// `VisibleBounds` are not empty (spec `element-visible-area`). A
+        /// partly scrolled or clipped element is in view; one below a hidden
+        /// ancestor or scrolled out entirely is not. The same on every
+        /// provider.
         pub const IS_IN_VIEW: &str = "IsInView";
+        /// The part of `Bounds` that can be seen: clipped to the area the
+        /// element's ancestors leave visible, the desktop included; empty when
+        /// nothing of the element can be seen (spec `element-visible-area`).
+        pub const VISIBLE_BOUNDS: &str = "VisibleBounds";
     }
 
     /// Desktop root attributes (Desktop-Pattern).

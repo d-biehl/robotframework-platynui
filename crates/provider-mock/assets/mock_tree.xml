@@ -41,7 +41,7 @@
         <node namespace="control" role="Tree" name="Navigation" runtime_id="mock://tree/navigation" bounds="720,180,320,472">
           <patterns>org.platynui.patterns.Element,org.platynui.patterns.TextContent</patterns>
           <text>Navigation</text>
-          <node namespace="item" role="TreeItem" name="Dashboard" runtime_id="mock://tree/node/dashboard" bounds="720,220,320,36">
+          <node namespace="item" role="TreeItem" name="Dashboard" runtime_id="mock://tree/node/dashboard" bounds="720,220,320,64">
             <patterns>org.platynui.patterns.Element,org.platynui.patterns.TextContent,org.platynui.patterns.Focusable</patterns>
             <text>Dashboard</text>
             <node namespace="item" role="TreeItem" name="Overview" runtime_id="mock://tree/node/dashboard/child/0" bounds="744,228,272,28">
@@ -53,18 +53,18 @@
               <text>Metrics</text>
             </node>
           </node>
-          <node namespace="item" role="TreeItem" name="Reports" runtime_id="mock://tree/node/reports" bounds="720,268,320,36">
+          <node namespace="item" role="TreeItem" name="Reports" runtime_id="mock://tree/node/reports" bounds="720,288,320,100">
             <patterns>org.platynui.patterns.Element,org.platynui.patterns.TextContent,org.platynui.patterns.Focusable</patterns>
             <text>Reports</text>
-            <node namespace="item" role="TreeItem" name="Täglich" runtime_id="mock://tree/node/reports/child/0" bounds="744,276,272,28">
+            <node namespace="item" role="TreeItem" name="Täglich" runtime_id="mock://tree/node/reports/child/0" bounds="744,296,272,28">
               <patterns>org.platynui.patterns.Element,org.platynui.patterns.TextContent,org.platynui.patterns.Focusable</patterns>
               <text>Daily</text>
             </node>
-            <node namespace="item" role="TreeItem" name="Monatlich" runtime_id="mock://tree/node/reports/child/1" bounds="744,304,272,28">
+            <node namespace="item" role="TreeItem" name="Monatlich" runtime_id="mock://tree/node/reports/child/1" bounds="744,324,272,28">
               <patterns>org.platynui.patterns.Element,org.platynui.patterns.TextContent,org.platynui.patterns.Focusable</patterns>
               <text>Monthly</text>
             </node>
-            <node namespace="item" role="TreeItem" name="Jährlich" runtime_id="mock://tree/node/reports/child/2" bounds="744,332,272,28">
+            <node namespace="item" role="TreeItem" name="Jährlich" runtime_id="mock://tree/node/reports/child/2" bounds="744,352,272,28">
               <patterns>org.platynui.patterns.Element,org.platynui.patterns.TextContent,org.platynui.patterns.Focusable</patterns>
               <text>Yearly</text>
             </node>
@@ -86,6 +86,22 @@
           <text>Cancel</text>
         </node>
       </node>
+      <!-- A tab list too narrow for its tabs (VisibleBounds, IsInView, the pointer
+           check), in a corner of the window no other window covers: one tab inside
+           it, one cut by its right edge, one scrolled out entirely to the left,
+           whose stale bounds cover the bare window. -->
+      <node namespace="control" role="PageTabList" name="Scroll Tabs" runtime_id="mock://tabs/list" bounds="140,672,200,36">
+        <patterns>org.platynui.patterns.Element</patterns>
+        <node namespace="control" role="PageTab" name="tab-visible" runtime_id="mock://tabs/visible" bounds="150,675,80,30">
+          <patterns>org.platynui.patterns.Element</patterns>
+        </node>
+        <node namespace="control" role="PageTab" name="tab-clipped" runtime_id="mock://tabs/clipped" bounds="300,675,80,30">
+          <patterns>org.platynui.patterns.Element</patterns>
+        </node>
+        <node namespace="control" role="PageTab" name="tab-scrolled-out" runtime_id="mock://tabs/scrolled-out" bounds="60,675,70,30" activation_point="95,690">
+          <patterns>org.platynui.patterns.Element,org.platynui.patterns.ActivationTarget</patterns>
+        </node>
+      </node>
     </node>
     <node namespace="control" role="Window" name="Detail View" runtime_id="mock://window/details" bounds="360,160,720,540" expose_flat="true">
       <attribute namespace="control" name="AutomationId" value="DetailWindow" />
@@ -93,6 +109,13 @@
       <node namespace="control" role="Text" name="Description" runtime_id="mock://text/details" bounds="400,220,640,80">
         <patterns>org.platynui.patterns.Element,org.platynui.patterns.TextContent</patterns>
         <text>Details for the selected element appear here.</text>
+      </node>
+      <!-- A hidden tab list: its tab reports itself visible, yet nothing of it can be seen. -->
+      <node namespace="control" role="PageTabList" name="Hidden Tabs" runtime_id="mock://tabs/hidden" bounds="400,320,300,40" visible="false">
+        <patterns>org.platynui.patterns.Element</patterns>
+        <node namespace="control" role="PageTab" name="tab-hidden" runtime_id="mock://tabs/hidden/tab" bounds="410,325,80,30">
+          <patterns>org.platynui.patterns.Element</patterns>
+        </node>
       </node>
     </node>
   </node>
@@ -105,7 +128,7 @@
         <patterns>org.platynui.patterns.Element,org.platynui.patterns.TextContent,org.platynui.patterns.Focusable</patterns>
         <text>Send reports automatically</text>
       </node>
-      <node namespace="control" role="ComboBox" name="Theme" runtime_id="mock://combo/theme" bounds="180,280,320,32">
+      <node namespace="control" role="ComboBox" name="Theme" runtime_id="mock://combo/theme" bounds="180,280,320,120">
         <patterns>org.platynui.patterns.Element,org.platynui.patterns.TextContent,org.platynui.patterns.Focusable</patterns>
         <text>Theme</text>
         <node namespace="item" role="ComboBoxItem" name="Light" runtime_id="mock://combo/theme/0" bounds="180,320,320,24">

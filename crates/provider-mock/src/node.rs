@@ -16,6 +16,8 @@ pub(crate) struct MockNode {
     order_key: Option<u64>,
     parent: Mutex<Option<Weak<dyn UiNode>>>,
     children: Mutex<Vec<Arc<MockNode>>>,
+    /// This node, for the attributes it derives from its place in the tree.
+    self_weak: Weak<MockNode>,
 }
 
 pub(crate) struct NodePatternContext {
@@ -47,7 +49,7 @@ impl MockNode {
         let NodePatternContext { runtime_patterns, declared_patterns, order_key } = pattern_context;
         attributes.append(&mut additional_attributes);
 
-        Arc::new(Self {
+        Arc::new_cyclic(|self_weak| Self {
             namespace,
             role: role_string,
             name: name_string,
@@ -58,7 +60,30 @@ impl MockNode {
             order_key,
             parent: Mutex::new(None),
             children: Mutex::new(Vec::new()),
+            self_weak: self_weak.clone(),
         })
+    }
+
+    /// `VisibleBounds` and `IsInView` computed from the tree like a real
+    /// provider does (spec `element-visible-area`), for a node with
+    /// `Control:Bounds` whose fixture does not declare them itself. They are
+    /// computed when read, so they follow the tree as it is at that moment.
+    fn derived_visibility_attributes(&self) -> Vec<Arc<dyn UiAttribute>> {
+        use platynui_core::ui::attribute_names::element;
+        let declared = |name: &str| {
+            self.attributes.iter().any(|attr| attr.namespace() == Namespace::Control && attr.name() == name)
+        };
+        if !declared(element::BOUNDS) {
+            return Vec::new();
+        }
+        let mut derived: Vec<Arc<dyn UiAttribute>> = Vec::new();
+        if !declared(element::VISIBLE_BOUNDS) {
+            derived.push(Arc::new(DerivedVisibility { node: self.self_weak.clone(), kind: Visibility::Bounds }));
+        }
+        if !declared(element::IS_IN_VIEW) {
+            derived.push(Arc::new(DerivedVisibility { node: self.self_weak.clone(), kind: Visibility::InView }));
+        }
+        derived
     }
 
     pub(crate) fn children_snapshot(&self) -> Vec<Arc<MockNode>> {
@@ -133,6 +158,7 @@ impl UiNode for MockNode {
 
     fn attributes(&self) -> Box<dyn Iterator<Item = Arc<dyn UiAttribute>> + Send + 'static> {
         let mut attributes = self.attributes.clone();
+        attributes.extend(self.derived_visibility_attributes());
         let patterns = self.supported_patterns();
         attributes.push(attr(self.namespace, common::SUPPORTED_PATTERNS, supported_patterns_value(&patterns)));
         Box::new(attributes.into_iter())
@@ -182,4 +208,45 @@ impl UiAttribute for StaticAttribute {
 
 pub(crate) fn attr(namespace: Namespace, name: impl Into<String>, value: UiValue) -> Arc<dyn UiAttribute> {
     Arc::new(StaticAttribute { namespace, name: name.into(), value })
+}
+
+/// Which visibility value a [`DerivedVisibility`] reports.
+#[derive(Clone, Copy)]
+enum Visibility {
+    Bounds,
+    InView,
+}
+
+/// `Control:VisibleBounds` or `Control:IsInView` of a mock node, computed by
+/// the shared core function when the value is read.
+struct DerivedVisibility {
+    node: Weak<MockNode>,
+    kind: Visibility,
+}
+
+impl UiAttribute for DerivedVisibility {
+    fn namespace(&self) -> Namespace {
+        Namespace::Control
+    }
+
+    fn name(&self) -> &'static str {
+        use platynui_core::ui::attribute_names::element;
+        match self.kind {
+            Visibility::Bounds => element::VISIBLE_BOUNDS,
+            Visibility::InView => element::IS_IN_VIEW,
+        }
+    }
+
+    fn value(&self) -> UiValue {
+        let Some(node) = self.node.upgrade() else {
+            return match self.kind {
+                Visibility::Bounds => UiValue::Rect(platynui_core::ui::visible_area::empty_rect()),
+                Visibility::InView => UiValue::from(false),
+            };
+        };
+        match self.kind {
+            Visibility::Bounds => platynui_core::ui::visible_bounds(node.as_ref()).map_or(UiValue::Null, UiValue::Rect),
+            Visibility::InView => UiValue::from(platynui_core::ui::is_in_view(node.as_ref()).unwrap_or(false)),
+        }
+    }
 }

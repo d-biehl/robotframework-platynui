@@ -46,6 +46,17 @@ pub trait UiNode: Send + Sync {
     /// checks both halves (`verify_children_keep_parent`,
     /// `verify_subtree_released`).
     fn parent(&self) -> Option<Weak<dyn UiNode>>;
+    /// Whether the platform shows this node as a window of its own — a
+    /// top-level window, or a popup with a surface of its own — although the
+    /// tree may hang it below the widget that opened it, as toolkits do with
+    /// an open menu or a combo box's list. The visible area of such a node
+    /// starts again from the desktop instead of being clipped by its ancestors
+    /// (spec `element-visible-area`). A provider answers from its platform,
+    /// never from the role. The default is `false`, which is right for every
+    /// node that already hangs directly below its application.
+    fn is_own_window(&self) -> bool {
+        false
+    }
     /// Child nodes. Providers may return iterators over prepared or lazily produced material.
     fn children(&self) -> Box<dyn Iterator<Item = Arc<dyn UiNode>> + Send + 'static>;
     /// Returns `true` if the node has at least one child.

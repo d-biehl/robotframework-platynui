@@ -85,6 +85,10 @@ impl Runtime {
     /// Returns the first provider error other than [`ProviderError::UnsupportedOperation`], or
     /// [`ProviderError::UnsupportedOperation`] if no provider supports hit-testing.
     pub fn element_at_point(&self, point: Point) -> Result<Option<Arc<dyn UiNode>>, ProviderError> {
+        // One hit-test is one query: providers share what they read of the
+        // ancestors of the candidates they visit (spec `element-visible-area`).
+        let evaluation = platynui_core::ui::Evaluation::new();
+        let _running = evaluation.enter();
         let mut any_supported = false;
         for provider in self.providers() {
             match provider.element_at_point(point) {

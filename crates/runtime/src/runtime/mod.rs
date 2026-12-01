@@ -553,7 +553,75 @@ mod tests {
     }
     static DROP_COUNTER_FACTORY: DropCounterFactory = DropCounterFactory;
 
+    // --- Query-scope test infrastructure ---
+
+    /// The queries `element_at_point` of the recording provider saw running,
+    /// one entry per call.
+    static HIT_TEST_QUERIES: LazyLock<std::sync::Mutex<Vec<Option<platynui_core::ui::Evaluation>>>> =
+        LazyLock::new(|| std::sync::Mutex::new(Vec::new()));
+
+    struct QueryRecordingProvider {
+        desc: &'static ProviderDescriptor,
+    }
+    impl UiTreeProvider for QueryRecordingProvider {
+        fn descriptor(&self) -> &ProviderDescriptor {
+            self.desc
+        }
+        fn get_nodes(
+            &self,
+            _parent: Arc<dyn UiNode>,
+        ) -> Result<Box<dyn Iterator<Item = Arc<dyn UiNode>> + Send>, ProviderError> {
+            Ok(Box::new(std::iter::empty()))
+        }
+        fn subscribe_events(&self, _listener: Arc<dyn ProviderEventListener>) -> Result<(), ProviderError> {
+            Ok(())
+        }
+        fn element_at_point(
+            &self,
+            _point: platynui_core::types::Point,
+        ) -> Result<Option<Arc<dyn UiNode>>, ProviderError> {
+            HIT_TEST_QUERIES.lock().unwrap().push(platynui_core::ui::Evaluation::current());
+            Ok(None)
+        }
+    }
+    struct QueryRecordingFactory;
+    impl QueryRecordingFactory {
+        fn descriptor_static() -> &'static ProviderDescriptor {
+            static DESCRIPTOR: LazyLock<ProviderDescriptor> = LazyLock::new(|| {
+                ProviderDescriptor::new(
+                    "runtime-query-recording",
+                    "Runtime Query Recording",
+                    TechnologyId::from("Runtime"),
+                    ProviderKind::Native,
+                )
+            });
+            &DESCRIPTOR
+        }
+    }
+    impl UiTreeProviderFactory for QueryRecordingFactory {
+        fn descriptor(&self) -> &ProviderDescriptor {
+            Self::descriptor_static()
+        }
+        fn create(
+            &self,
+            _config: &platynui_core::config::RuntimeConfig,
+        ) -> Result<Arc<dyn UiTreeProvider>, ProviderError> {
+            Ok(Arc::new(QueryRecordingProvider { desc: Self::descriptor_static() }))
+        }
+    }
+    static QUERY_RECORDING_FACTORY: QueryRecordingFactory = QueryRecordingFactory;
+
     // --- Tests ---
+
+    #[test]
+    fn a_hit_test_runs_as_one_query() {
+        let runtime = Runtime::new_with_factories(&[&QUERY_RECORDING_FACTORY]).expect("runtime initializes");
+        runtime.element_at_point(platynui_core::types::Point::new(10.0, 10.0)).expect("hit-test runs");
+        let seen = std::mem::take(&mut *HIT_TEST_QUERIES.lock().unwrap());
+        assert_eq!(seen.len(), 1, "the provider was asked once");
+        assert!(seen[0].is_some(), "the provider hit-tested outside a query");
+        assert_eq!(platynui_core::ui::Evaluation::current(), None);
+    }
 
     #[test]
     fn runtime_is_send() {

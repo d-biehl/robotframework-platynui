@@ -541,6 +541,60 @@ fn hit_test_overlapping_siblings_topmost_wins() {
     assert_eq!(hit.runtime_id().as_str(), "mock://ht/over", "the later-declared (topmost) sibling wins in the overlap");
 }
 
+/// A node of the default mock tree, reached through the provider like a client does.
+fn default_tree_node(provider: &Arc<dyn UiTreeProvider>, runtime_id: &str) -> Arc<dyn UiNode> {
+    let desktop: Arc<dyn UiNode> = Arc::new(DesktopNode);
+    provider
+        .get_nodes(desktop)
+        .unwrap()
+        .find_map(|app| find_by_runtime_id(app, runtime_id))
+        .unwrap_or_else(|| panic!("{runtime_id} reachable in the mock tree"))
+}
+
+#[rstest]
+#[serial]
+fn tabs_report_the_part_of_them_their_tab_list_shows() {
+    let provider = mock_provider();
+    let visible = default_tree_node(&provider, "mock://tabs/visible");
+    let clipped = default_tree_node(&provider, "mock://tabs/clipped");
+    let scrolled_out = default_tree_node(&provider, "mock://tabs/scrolled-out");
+
+    assert_eq!(
+        attr_rect(&visible, Namespace::Control, element::VISIBLE_BOUNDS),
+        Some(Rect::new(150.0, 675.0, 80.0, 30.0))
+    );
+    assert!(attr_bool(&visible, Namespace::Control, element::IS_IN_VIEW));
+    assert_eq!(
+        attr_rect(&clipped, Namespace::Control, element::VISIBLE_BOUNDS),
+        Some(Rect::new(300.0, 675.0, 40.0, 30.0))
+    );
+    assert!(attr_bool(&clipped, Namespace::Control, element::IS_IN_VIEW));
+    let gone = attr_rect(&scrolled_out, Namespace::Control, element::VISIBLE_BOUNDS).expect("visible bounds reported");
+    assert!(gone.is_empty(), "a tab scrolled out entirely shows nothing, got {gone:?}");
+    assert!(!attr_bool(&scrolled_out, Namespace::Control, element::IS_IN_VIEW));
+}
+
+#[rstest]
+#[serial]
+fn a_hidden_tab_list_leaves_nothing_of_its_tab_visible() {
+    let provider = mock_provider();
+    let tab = default_tree_node(&provider, "mock://tabs/hidden/tab");
+
+    let bounds = attr_rect(&tab, Namespace::Control, element::VISIBLE_BOUNDS).expect("visible bounds reported");
+    assert!(bounds.is_empty(), "expected empty visible bounds, got {bounds:?}");
+    assert!(!attr_bool(&tab, Namespace::Control, element::IS_IN_VIEW));
+}
+
+#[rstest]
+#[serial]
+fn hit_test_returns_a_clipped_tab_in_its_visible_part() {
+    let provider = mock_provider();
+
+    let hit = provider.element_at_point(Point::new(320.0, 690.0)).expect("supported").expect("hit");
+
+    assert_eq!(hit.runtime_id().as_str(), "mock://tabs/clipped");
+}
+
 #[rstest]
 #[serial]
 fn hit_test_skips_hidden_node() {
