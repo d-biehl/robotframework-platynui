@@ -357,12 +357,19 @@ def test_element_is_enabled_reads_native_attribute(
     assert pattern.is_enabled is True
 
 
-def test_element_is_in_view_defaults_false_when_attribute_missing(
+def test_element_is_in_view_reads_the_computed_value(
     ok_button_adapter: UiNodeAdapter,
 ) -> None:
     pattern = ok_button_adapter.get_pattern(Element)
-    # Mock tree does not expose IsInView — defensive default applies.
-    assert pattern.is_in_view is False
+    # The mock computes IsInView from its tree like a real provider; the OK button is fully visible.
+    assert pattern.is_in_view is True
+
+
+def test_element_visible_bounds_of_a_fully_visible_element_are_its_bounds(
+    ok_button_adapter: UiNodeAdapter,
+) -> None:
+    pattern = ok_button_adapter.get_pattern(Element)
+    assert pattern.visible_bounds == pattern.bounds
 
 
 def test_supports_pattern_true_for_activation_target(ok_button_adapter: UiNodeAdapter) -> None:

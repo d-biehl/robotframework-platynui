@@ -39,7 +39,11 @@ class AdapterMouseProxy(MouseProxy):
 
     1. Centre of ``ActivationTarget.activation_area`` if set.
     2. ``ActivationTarget.activation_point`` if the pattern is supported.
-    3. Centre of ``Element.bounds`` otherwise.
+    3. Centre of ``Element.visible_bounds`` when it is not empty.
+    4. Centre of ``Element.bounds`` otherwise.
+
+    A resolved point outside ``Element.visible_bounds`` is refused before
+    the pointer moves.
 
     When the adapter exposes an ``ActivationTarget.activation_hint``,
     each action logs it on DEBUG via the ``platynui.core.adapter_devices`` logger.
@@ -61,7 +65,16 @@ class AdapterMouseProxy(MouseProxy):
             if target.activation_area is not None:
                 return target.activation_area.center()
             return target.activation_point
-        return self._adapter.get_pattern(patterns.Element).bounds.center()
+        element = self._adapter.get_pattern(patterns.Element)
+        visible = element.visible_bounds
+        if visible is not None and not visible.is_empty():
+            return visible.center()
+        return element.bounds.center()
+
+    @property
+    @override
+    def visible_rect(self) -> Rect | None:
+        return self._adapter.get_pattern(patterns.Element).visible_bounds
 
     @override
     def before_action(self, action: MouseAction) -> None:

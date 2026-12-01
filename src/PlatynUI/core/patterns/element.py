@@ -30,7 +30,15 @@ class Element(PatternBase):
     @property
     @abstractmethod
     def is_in_view(self) -> bool:
-        """Whether the element lies within the viewport."""
+        """Whether something of the element can be seen: it is visible and its visible part is not empty."""
+
+    @property
+    def visible_bounds(self) -> Rect | None:
+        """The part of `bounds` that can be seen, or ``None`` when the platform does not report it.
+
+        An empty rectangle means that nothing of the element can be seen.
+        """
+        return None
 
     @property
     @abstractmethod

@@ -23,6 +23,7 @@ from enum import Enum
 
 from platynui_native import KeyboardOverridesDict, PointerButton, PointerOverridesDict
 
+from .exceptions import PointOutsideVisiblePartError
 from .runtime import runtime
 from .settings import Settings
 from .types import Point, Rect
@@ -255,6 +256,13 @@ class MouseProxy(ABC):
         more specific location."""
         return self.base_rect.center()
 
+    @property
+    def visible_rect(self) -> Rect | None:
+        """The part of `base_rect` that can be seen, or ``None`` when it is
+        not known. A resolved point outside it is refused before the
+        pointer moves (spec ``pointer-element-targeting``)."""
+        return None
+
     # -- hooks ---------------------------------------------------------
 
     def before_action(self, action: MouseAction) -> None:
@@ -285,9 +293,11 @@ class MouseProxy(ABC):
             base = pos.resolve(self.base_rect)
         else:
             base = self.base_rect.position() + pos
-        if x or y:
-            return base.translate(x or 0.0, y or 0.0)
-        return base
+        point = base.translate(x or 0.0, y or 0.0) if x or y else base
+        visible = self.visible_rect
+        if visible is not None and not visible.contains(point):
+            raise PointOutsideVisiblePartError(point, visible)
+        return point
 
     # -- actions -------------------------------------------------------
 

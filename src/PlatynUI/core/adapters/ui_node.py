@@ -136,7 +136,7 @@ class _NativeWindowState(WindowState):
 
 
 class _NativeElement(Element):
-    """`Element` reads ``Bounds``, ``IsVisible``, ``IsInView`` and ``IsEnabled`` attributes."""
+    """`Element` reads ``Bounds``, ``VisibleBounds``, ``IsVisible``, ``IsInView`` and ``IsEnabled`` attributes."""
 
     __slots__ = ('_adapter',)
 
@@ -164,6 +164,16 @@ class _NativeElement(Element):
     @override
     def is_in_view(self) -> bool:
         return _bool_attr(self._adapter, 'IsInView')
+
+    @property
+    @override
+    def visible_bounds(self) -> Rect | None:
+        node = self._adapter._node
+        try:
+            value = node.attribute('VisibleBounds', 'control')
+        except _pn.AttributeNotFoundError:
+            return None
+        return value if isinstance(value, Rect) else None
 
     @property
     @override

@@ -11,6 +11,11 @@ retried by `ensure_that` and
 `SystemExit` propagate immediately.
 """
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .types import Point, Rect
+
 __all__ = [
     'AdapterError',
     'AdapterNotFoundError',
@@ -34,6 +39,7 @@ __all__ = [
     'PatternNotSupportedError',
     'PlatynUIError',
     'PlatynUIFatalError',
+    'PointOutsideVisiblePartError',
 ]
 
 
@@ -95,6 +101,25 @@ class ElementNotFoundError(AdapterNotFoundError, LocatorError):
 
 class DeviceError(PlatynUIError):
     """Base class for input/display device errors."""
+
+
+class PointOutsideVisiblePartError(DeviceError):
+    """Raised when a pointer action aimed at an element would act on a point that cannot be seen.
+
+    The point is checked against the element's visible part (``VisibleBounds``), the part its
+    containers and the screen leave visible; a point in the clipped part would land on whatever
+    lies there instead, so the action fails before the pointer moves.
+    """
+
+    def __init__(self, point: 'Point', visible: 'Rect') -> None:
+        self.point = point
+        self.visible = visible
+        where = (
+            'nothing of it can be seen'
+            if visible.is_empty()
+            else f'its visible part is {visible.x:g},{visible.y:g} {visible.width:g}x{visible.height:g}'
+        )
+        super().__init__(f'The point ({point.x:g}, {point.y:g}) lies outside the visible part of the element: {where}.')
 
 
 class NoMouseDeviceError(DeviceError):

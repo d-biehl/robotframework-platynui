@@ -31,6 +31,7 @@ from PlatynUI.core.devices import (
     MouseProxy,
     VirtualPoint,
 )
+from PlatynUI.core.exceptions import PointOutsideVisiblePartError
 from PlatynUI.core.runtime import runtime
 from PlatynUI.core.settings import Settings
 from PlatynUI.core.types import Point, Rect
@@ -42,12 +43,17 @@ from PlatynUI.core.types import Point, Rect
 
 
 class _ElementStub(patterns.Element):
-    def __init__(self, bounds: Rect) -> None:
+    def __init__(self, bounds: Rect, *, visible: Rect | None = None) -> None:
         self._bounds = bounds
+        self._visible = visible
 
     @property
     def bounds(self) -> Rect:
         return self._bounds
+
+    @property
+    def visible_bounds(self) -> Rect | None:
+        return self._visible
 
     @property
     def is_visible(self) -> bool:
@@ -297,6 +303,53 @@ def test_adapter_default_click_falls_back_to_element_when_no_activation() -> Non
     elem = _ElementStub(Rect(0.0, 0.0, 100.0, 50.0))
     proxy = AdapterMouseProxy(_StubAdapter(elem))  # type: ignore[arg-type]
     assert proxy.default_click_position == Point(50.0, 25.0)
+
+
+def test_adapter_default_click_uses_the_visible_centre_without_activation() -> None:
+    """Without ``ActivationTarget`` the default point is the centre of the visible part."""
+    elem = _ElementStub(Rect(50.0, 20.0, 60.0, 30.0), visible=Rect(100.0, 20.0, 10.0, 30.0))
+    proxy = AdapterMouseProxy(_StubAdapter(elem))  # type: ignore[arg-type]
+    assert proxy.default_click_position == Point(105.0, 35.0)
+
+
+def test_adapter_offset_inside_the_visible_part_is_clicked(native_runtime: MagicMock) -> None:
+    elem = _ElementStub(Rect(50.0, 20.0, 60.0, 30.0), visible=Rect(100.0, 20.0, 10.0, 30.0))
+    proxy = AdapterMouseProxy(_StubAdapter(elem))  # type: ignore[arg-type]
+    proxy.click(pos=Point(55.0, 10.0))
+    native_runtime.pointer_click.assert_called_once_with(Point(105.0, 30.0), MouseButton.LEFT, overrides=None)
+
+
+def test_adapter_anchor_outside_the_visible_part_fails_before_the_pointer_moves(native_runtime: MagicMock) -> None:
+    elem = _ElementStub(Rect(50.0, 20.0, 60.0, 30.0), visible=Rect(100.0, 20.0, 10.0, 30.0))
+    proxy = AdapterMouseProxy(_StubAdapter(elem))  # type: ignore[arg-type]
+    with pytest.raises(PointOutsideVisiblePartError, match='lies outside the visible part'):
+        proxy.click(pos=Anchor.LEFT)
+    native_runtime.pointer_click.assert_not_called()
+    native_runtime.pointer_move_to.assert_not_called()
+
+
+def test_adapter_press_outside_the_visible_part_fails_before_pressing(native_runtime: MagicMock) -> None:
+    elem = _ElementStub(Rect(50.0, 20.0, 60.0, 30.0), visible=Rect(100.0, 20.0, 10.0, 30.0))
+    proxy = AdapterMouseProxy(_StubAdapter(elem))  # type: ignore[arg-type]
+    with pytest.raises(PointOutsideVisiblePartError):
+        proxy.press(pos=Point(10.0, 10.0))
+    native_runtime.pointer_press.assert_not_called()
+
+
+def test_adapter_right_edge_of_the_visible_part_is_outside(native_runtime: MagicMock) -> None:
+    elem = _ElementStub(Rect(50.0, 20.0, 60.0, 30.0), visible=Rect(100.0, 20.0, 10.0, 30.0))
+    proxy = AdapterMouseProxy(_StubAdapter(elem))  # type: ignore[arg-type]
+    proxy.click(pos=Point(50.0, 0.0))
+    native_runtime.pointer_click.assert_called_once_with(Point(100.0, 20.0), MouseButton.LEFT, overrides=None)
+    with pytest.raises(PointOutsideVisiblePartError):
+        proxy.click(pos=Point(60.0, 0.0))
+
+
+def test_adapter_without_visible_bounds_is_not_checked(native_runtime: MagicMock) -> None:
+    elem = _ElementStub(Rect(50.0, 20.0, 60.0, 30.0))
+    proxy = AdapterMouseProxy(_StubAdapter(elem))  # type: ignore[arg-type]
+    proxy.click(pos=Point(200.0, 10.0))
+    native_runtime.pointer_click.assert_called_once_with(Point(250.0, 30.0), MouseButton.LEFT, overrides=None)
 
 
 def test_adapter_default_click_uses_activation_point_when_no_area() -> None:
