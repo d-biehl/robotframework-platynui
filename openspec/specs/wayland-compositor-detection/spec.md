@@ -80,9 +80,11 @@ When a session is identified as PlatynUI but its control channel is not usable, 
 #### Scenario: An identified session with an unusable control channel fails by name
 
 - **GIVEN** a session identified as PlatynUI by its environment, whose control socket is missing or refuses connections
-- **WHEN** a window-manager operation, a screenshot or a highlight is requested
+- **WHEN** a window-manager operation or a screenshot is requested
 - **THEN** each SHALL fail with an error naming the control-socket path and the underlying cause
 - **AND** the error SHALL NOT claim that the compositor is unrecognised or unsupported
+- **AND** a highlight, which is drawn over the Wayland connection and does not need the control channel, SHALL succeed
+- **NOTE** Verifiable only against a real compositor in a separate PID namespace (`just test-wayland-pidns`).
 
 #### Scenario: A control channel that dies mid-session does not re-classify the compositor
 
