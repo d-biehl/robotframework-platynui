@@ -380,7 +380,7 @@ BringIntoViewable serves a user who wants to operate an element that is out of s
 
 | Pattern | The user can … | Required | Optional |
 |---|---|---|---|
-| **Element** | see it on screen and interact with it | `Bounds`, `IsVisible`, `IsEnabled` | `IsInView` |
+| **Element** | see it on screen and interact with it | `Bounds`, `IsVisible`, `IsEnabled` | `IsInView`, `VisibleBounds` |
 | **ActivationTarget** | point at it and click it | `ActivationPoint` | `ActivationArea`, `ActivationHint` |
 | **TextContent** | read its text | `Text` | — |
 | **Editable** | change its value — type its text, adjust its number, pick another option — unless it is read-only right now | `IsReadOnly` | for text: `MaxLength`, `IsPassword`, `IsMultiLine` |
@@ -398,6 +398,7 @@ BringIntoViewable serves a user who wants to operate an element that is out of s
 Notes on these patterns:
 
 - **Element.** An element that is not visible right now — scrolled out of a list, on a hidden tab — still has its rectangle; it lies outside the visible area, which a query can compare with the desktop's `Bounds`. Sizes are never negative, so a width or a height of -1 marks `Bounds` as invalid: the element has no size, and its position carries no meaning.
+  What can be seen of an element is `VisibleBounds`: its `Bounds` clipped to the area its ancestors leave visible, the desktop included. An ancestor that reports `IsVisible` = false leaves nothing, so the content of a closed dialog has empty `VisibleBounds`; an ancestor without bounds, such as an application, leaves the area as it is. Every ancestor clips, whatever its role, with two exceptions. The first is a node that is a window of its own, such as an open menu or the list of a combo box: toolkits hang it below the widget that opened it, although it lies outside that widget, so it is judged against the desktop. Which node is a window of its own the provider answers from its platform (for AT-SPI: a top-level window, the AT-SPI popup layer, or a popup the window system lists for the process), never from the role. The second is an entry of a collection, a node in the `item` namespace such as a tree item or a tab header: toolkits put a tree item's children below its own row and hang a notebook page below its tab header, so an entry does not cut off its descendants; they are judged against the container around it. A hidden entry, such as a collapsed tree item, still leaves nothing of its children. The provider's namespace decides which node is an entry, not a role list. A node without geometry of its own — no bounds, or empty bounds while it is not hidden — does not place its descendants either: they are judged against the nearest window of its own above it. AccessKit gives egui's panels and menus no geometry and hangs an open menu below the button that opened it, with the entries outside that button. `IsInView` answers whether anything of the element can be seen at all: it is visible and its `VisibleBounds` are not empty. A tab cut by the edge of its tab list is therefore in view, and a tab scrolled out entirely is not. Whether a particular point can be seen is a question about that point, not about the element: compare the point with `VisibleBounds`, as the pointer keywords do before they act. Neither value notices another window or an overlay covering the element. Both are computed once in `platynui-core` from what the ancestors report, so they mean the same on every provider (spec `element-visible-area`).
 - **TextContent.** `Text` comes only from a genuine text interface of the platform, never from the accessible name (spec `textcontent-pattern`). A label or button whose platform offers no text interface has its caption in `Name` and does not announce TextContent.
 - **Editable** adds the ability to change to the patterns that carry an element's value: TextContent (`Text`), StatefulValue (`Value`), Toggleable (`ToggleState`), or the chosen option of a combo box. Which value is meant follows from those patterns: a text field is TextContent and Editable, a spin box StatefulValue and Editable. The pattern stays announced while the element is read-only; `IsReadOnly` says whether the value can be changed right now (§6.4, rule 5). Text is always entered with the keyboard (spec `text-input-policy`, whose marker rule follows this definition). `MaxLength`, `IsPassword` and `IsMultiLine` apply when the value is text: the longest text the field accepts, whether it masks what is typed, and whether it takes more than one line — where Enter starts a new line instead of confirming.
 - **Read-only is not disabled.** A read-only combo box can still take the focus, be opened and show its options; only its value cannot be changed. A disabled one (`IsEnabled` = false, Element) takes no focus and cannot be opened. The two states are independent attributes.
@@ -490,7 +491,8 @@ All providers must:
 - Implement `invalidate()` to discard cached data.
 - Name attributes and patterns through the constants in `crates/core/src/ui/attributes.rs` and `pattern_names`. The contract testkit (`platynui_core::ui::contract::testkit`) checks a node against the patterns a test names (`verify_node`).
 - Keyboard device: key naming case-insensitive lookup, `known_key_names()` stable-sortable, `UnsupportedKey` errors informative.
-- `ActivationTarget` provides `ActivationPoint` (native API preferred, bounds center as fallback).
+- `ActivationTarget` provides `ActivationPoint`: the platform's native clickable point where there is one, otherwise the centre of `VisibleBounds`, or the centre of `Bounds` when nothing of the element can be seen.
+- Report `VisibleBounds` and `IsInView` through the shared computation in `platynui_core::ui` (`visible_part`, `is_in_view`), never from a platform flag of your own, so that every provider gives the same answer. Answer `UiNode::is_own_window()` for nodes that are windows of their own on your platform, so that the computation does not clip them by the widget they hang below.
 
 What a provider has to observe for its own technology is listed with that provider in §10.
 
@@ -738,18 +740,22 @@ The Java backends map the `javax.accessibility` roles onto the AT-SPI2 column wh
 
 UI Automation offers each capability as a pattern of its own, and a property per pattern says whether an element supports it (`IsTogglePatternAvailable`, `IsSelectionItemPatternAvailable`, …). Those properties decide what a node announces.
 
+The namespace follows the control type, as it follows the role on the other technologies: `ListItem`, `TreeItem`, `TabItem`, `DataItem` and `HeaderItem` are entries in `item:`, every other control type is in `control:`, whatever UI Automation reports as `IsControlElement`. A WinForms tree on .NET Framework reports its nodes with the tree's own control type `Tree`; a `Tree` that supports `SelectionItem` is such a node and becomes `item:TreeItem` (spec `menu-item-namespace`).
+
+Popups mostly reach the visible-area computation as windows of their own already: Qt's menus and lists, the Win32 combo box list and native Win32 menus hang directly below their application, and a WPF popup is a node with a top-level window handle of its own. WinForms is the exception: it lists the entries of an open `MenuStrip` menu below the item that opened it, outside that item, and reports most of them as offscreen. So a node also counts as a window of its own when it lies outside its parent inside a popup window of its process (a visible top-level window with `WS_POPUP` and no caption) that does not contain the parent, and a node UI Automation reports as offscreen still counts as visible when it lies entirely inside such a popup window. The popup windows are enumerated once per query and process.
+
 | Pattern | Attribute or action | UI Automation source |
 |---|---|---|
 | common | Name, Id, Description | CurrentName; AutomationId; FullDescription |
 | Focusable | focus; IsFocused | SetFocus; HasKeyboardFocus |
-| BringIntoViewable | bring into view; IsInView | ScrollItemPattern.ScrollIntoView, offered where `IsScrollItemPatternAvailable`; not IsOffscreen |
+| BringIntoViewable | bring into view; IsInView | ScrollItemPattern.ScrollIntoView, offered where `IsScrollItemPatternAvailable`; the shared computation in `platynui-core` |
 | Activatable | activate | restore the window if minimized, then bring it to the foreground |
 | Minimizable, Maximizable, Restorable | minimize, maximize, restore; IsMinimized, IsMaximized; CanMinimize, CanMaximize | WindowPattern.SetWindowVisualState; WindowVisualState; CanMinimize, CanMaximize |
 | Closeable | close | WindowPattern.Close |
 | Movable, Resizable | move, resize; CanMove, CanResize | TransformPattern.Move, Resize; CanMove, CanResize |
 | Responsive | accepts input? | IsEnabled and in view, plus WaitForInputIdle |
-| Element | Bounds; IsVisible; IsEnabled; IsInView | BoundingRectangle; not IsOffscreen and a non-empty rectangle; IsEnabled; not IsOffscreen |
-| ActivationTarget | ActivationPoint; ActivationArea | GetClickablePoint, else the centre of BoundingRectangle; BoundingRectangle |
+| Element | Bounds; IsVisible; IsEnabled; IsInView, VisibleBounds | BoundingRectangle; not IsOffscreen, or a rectangle that lies inside a popup window of the process; IsEnabled; the shared computation in `platynui-core` over the ancestors, with windows of their own told apart by a top-level window handle or a popup window of the process |
+| ActivationTarget | ActivationPoint; ActivationArea | GetClickablePoint, else the centre of VisibleBounds, or of BoundingRectangle when nothing can be seen; BoundingRectangle |
 | TextContent | Text | TextPattern document range, else ValuePattern.Value |
 | Editable | IsReadOnly; MaxLength; IsPassword; IsMultiLine | ValuePattern.IsReadOnly, for a range RangeValuePattern.IsReadOnly; —; IsPassword; — |
 | Toggleable | ToggleState | TogglePattern.ToggleState; for a radio button, which offers SelectionItem instead, SelectionItemPattern.IsSelected |
@@ -781,11 +787,11 @@ AT-SPI2 describes most capabilities as states of an element (checked, selected, 
 |---|---|---|
 | common | Name, Id, Description | Accessible.Name alone (the object attributes stay readable in `native:Accessible.Attributes`); Accessible.AccessibleId, else the object attribute `accessible-id`, `accessible_id` or `id`; Accessible.Description |
 | Focusable | focus; IsFocused | Component.GrabFocus; state FOCUSED |
-| BringIntoViewable | bring into view; IsInView | Component.ScrollTo (at-spi2-core 2.28 and later; whether a toolkit implements it, only the call's result tells); state VISIBLE or SHOWING |
+| BringIntoViewable | bring into view; IsInView | Component.ScrollTo (at-spi2-core 2.28 and later; whether a toolkit implements it, only the call's result tells); IsInView as for Element |
 | window runtime patterns | the window actions; IsMinimized, IsMaximized | window manager |
 | Responsive | accepts input? | states SENSITIVE and SHOWING |
-| Element | Bounds; IsVisible, IsInView; IsEnabled | the window's origin from the window manager, or a popup's from the platform's popup list, plus the Component extents relative to that window ([`platform-linux.md`](platform-linux.md) §2); state VISIBLE or SHOWING; state ENABLED or SENSITIVE |
-| ActivationTarget | ActivationPoint; ActivationArea | centre of the Component extents; Component extents |
+| Element | Bounds; IsVisible; IsInView, VisibleBounds; IsEnabled | the window's origin from the window manager, or a popup's from the platform's popup list, plus the Component extents relative to that window ([`platform-linux.md`](platform-linux.md) §2); state VISIBLE or SHOWING; the shared computation in `platynui-core` over the ancestors, with windows of their own told apart by the platform (top-level window, AT-SPI popup layer, a popup the window system lists for the process); state ENABLED or SENSITIVE |
+| ActivationTarget | ActivationPoint; ActivationArea | centre of VisibleBounds, or of the Component extents when nothing can be seen; Component extents |
 | TextContent | Text | Text.GetText(0, -1) |
 | Editable | IsReadOnly; MaxLength; IsPassword; IsMultiLine | state READ_ONLY, for text also EDITABLE; —; the password-text role; states MULTI_LINE and SINGLE_LINE |
 | Toggleable | ToggleState | states CHECKED and INDETERMINATE (PRESSED for a toggle button where a toolkit reports it so); checkable by the state CHECKABLE or by a check, radio or toggle role |

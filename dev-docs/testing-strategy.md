@@ -289,15 +289,20 @@ same blueprint.
   large, deterministic tree, plus the script that measures what a UI snapshot costs in
   memory against it. It has no catalog and no acceptance suite, and it does not follow the
   blueprint. `apps/win32-test-window` is a helper as well: a plain Win32 window whose
-  bitness follows the build target, which the Windows lane builds 32-bit. It has a process
-  and a window and no controls, follows no blueprint, and its one suite,
-  `tests/acceptance/win32`, is about processes, not controls. It is not the planned
+  bitness follows the build target, which the Windows lane builds 32-bit. By default it has
+  a process and a window and no controls; with `--menu` it shows a native menu bar and a
+  label instead. It follows no blueprint, and its suites in `tests/acceptance/win32` are
+  about processes and about what can be seen of a native menu. It is not the planned
   native-Win32 row. `apps/winforms-test-window` is a helper too: a PowerShell script
-  that shows a WinForms tab control on .NET Framework (Windows PowerShell 5.1), whose
-  tab headers UI Automation reaches only through its MSAA proxy and gives no runtime id.
-  Its one suite, `tests/acceptance/winforms`, is about the runtime ids the UIA provider
-  derives for such elements. It needs no build, has no catalog, and is no WinForms row
-  of the blueprint.
+  that shows WinForms controls on .NET Framework (Windows PowerShell 5.1) — a tab
+  control whose tab headers UI Automation reaches only through its MSAA proxy and gives
+  no runtime id, a menu strip, a tree, a list and a table. Its suites in
+  `tests/acceptance/winforms` are about the runtime ids the UIA provider derives for such
+  elements and about the namespace and visible part of collection entries and menu
+  entries. `apps/wpf-test-window` is the same kind of helper for WPF: one window with a
+  menu longer than the window is high, whose suite in `tests/acceptance/wpf` checks the
+  entries of a popup window that UI Automation lists below the main window. Neither needs a
+  build, has a catalog, or is a WinForms or WPF row of the blueprint.
 
 ### 5.1 The fixture blueprint
 

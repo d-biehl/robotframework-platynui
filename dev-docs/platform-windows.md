@@ -49,14 +49,16 @@ This document covers the Windows-specific implementation details for PlatynUI: p
 - `invalidate()` is a no-op (attributes are always lazily re-read).
 
 **Attributes**:
-- `Role`: from ControlType → normalized PascalCase
+- Namespace and `Role`: from ControlType → normalized PascalCase. `ListItem`, `TreeItem`, `TabItem`, `DataItem` and `HeaderItem` are in `item:`, everything else in `control:`, regardless of `IsControlElement`; a `Tree` that supports `SelectionItem` (a node of a WinForms tree on .NET Framework, which reports its nodes as `Tree`) is `item:TreeItem`. The `SelectionItem` availability is part of the traversal cache request (spec `menu-item-namespace`)
 - `Name`: from `CurrentName()`
 - `RuntimeId`: from `GetRuntimeId()` → scoped URI (`uia://desktop/<hex>` or `uia://app/<pid>/<hex>`). When UIA reports an empty array or the read fails — MSAA-proxied elements without a window of their own, such as WinForms tab headers on .NET Framework — the id is derived from the parent's: `<parent id>/child:<n>` from the MSAA child id (`LegacyIAccessible.ChildId`), otherwise `<parent id>/index:<n>` from the raw-view position, and `<parent id>/unlisted:<n>` as a last resort, also when the walk up the raw view reaches no reported id within 256 ancestors (architecture.md §5.4, spec `uia-runtime-id`)
 - `Id`: from `AutomationId` (only emitted if non-empty)
 - `Technology`: constant `UIAutomation`, the provider's registered `TechnologyId`
 - `SupportedPatterns`: read back through the node's own `supported_patterns()` at value time, so the attribute and the advertisement cannot drift
 - `Bounds`: from `BoundingRectangle`
-- `ActivationPoint`: from `GetClickablePoint()`, fallback to midpoint of bounds
+- `VisibleBounds`, `IsInView`: from the shared computation in `platynui-core` over the node's ancestors (spec `element-visible-area`). A node is a window of its own there when its native window handle is a top-level window, or when it lies outside its parent's bounds inside a popup window of its process — a visible top-level window with `WS_POPUP` and no caption — that does not contain the parent. That second signal is for WinForms, which lists the entries of an open `MenuStrip` menu below the item that opened it (`popups.rs`; the popup windows are enumerated once per query and process, and only for nodes outside their parent)
+- `IsVisible`: not `IsOffscreen`, whatever the rectangle — AccessKit reports containers without geometry (egui's panels and menus) with an empty `BoundingRectangle`, and they are shown all the same; a node UIA reports offscreen still counts as visible when it lies entirely inside a popup window of its process, because WinForms reports most entries of an open menu as offscreen (judged, it seems, against the menu strip's window instead of the dropdown's)
+- `ActivationPoint`: from `GetClickablePoint()`, else the centre of `VisibleBounds`, or of the bounds when nothing of the element can be seen
 - `IsReadOnly`: on text-bearing elements only (same gate as `Text`); from `ValuePattern.CurrentIsReadOnly`, and `true` for an element that exposes only a `TextPattern`
 - Native UIA properties: exposed in `native:` namespace via `GetPropertyProgrammaticName()` scan + `GetCurrentPropertyValueEx()`. Sentinels filtered.
 
