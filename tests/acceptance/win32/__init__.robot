@@ -2,8 +2,8 @@
 Documentation       Process-level suites against apps/win32-test-window — they drive the REAL
 ...                 Windows runtime (UI Automation).
 ...
-...                 The window is a helper, not a fixture of the blueprint: it has a process and a
-...                 window, and no controls. Its bitness follows the build target, and the
+...                 The window is a helper, not a fixture of the blueprint: a process and a window, and
+...                 with ``--menu`` a native menu bar and a label. Its bitness follows the build target, and the
 ...                 ``test-acceptance-windows`` recipe builds it for 32-bit x86
 ...                 (``just build-win32-test-window-x86``, which needs the Rust target
 ...                 ``i686-pc-windows-msvc``) and hands it over via
