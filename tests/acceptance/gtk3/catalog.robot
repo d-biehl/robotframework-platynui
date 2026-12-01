@@ -109,6 +109,13 @@ The Radio Buttons Are Inside The Group
     BM.Wait Until Exists    .//*[@Name="groupbox-basic"]//*[@Name="radio-first"]
     BM.Wait Until Exists    .//*[@Name="groupbox-basic"]//*[@Name="radio-second"]
 
+The Content Of The Current Notebook Page Is In View
+    [Documentation]    GTK 3 hangs the content of each notebook page below its tab header, outside the
+    ...    header's bounds. The header is an entry of the tab list and does not cut the page off,
+    ...    so the content of the current page is in view; that of the other page is not shown.
+    BM.Get Attribute Value    .//*[@Name="tabs-basic"]//*[@Name="tab-one content"]    IsInView    ==    ${True}
+    BM.Get Attribute Value    .//*[@Name="tabs-basic"]//*[@Name="tab-two content"]    IsInView    ==    ${False}
+
 The Modeless Dialog Differs In Size From The Main Window
     [Documentation]    The X11 window lookup tells two windows of one process apart by size, so
     ...    the dialog must not share the main window's size.

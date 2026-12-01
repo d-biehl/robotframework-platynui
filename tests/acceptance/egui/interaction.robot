@@ -23,6 +23,24 @@ Pointer Click Increments The Click Counter
     BM.Wait Until Query    .//*[@Id="status-clicks"]/@Name    ==    Clicks: ${{ $before + 1 }}
     ...    assertion_message=click did not increment the counter
 
+The Containers Of The Menu Button Are Visible
+    [Documentation]    AccessKit gives egui's panels and its menu bar no geometry; UI Automation
+    ...    reports them with an empty rectangle. They still count as shown, so the button below them is
+    ...    in view.
+    ${hidden}=    BM.Query    .//*[@Id="menu-file"]/ancestor::*[@IsVisible=false()]    only_first=${True}
+    Should Be Equal    ${hidden}    ${None}
+    BM.Get Attribute Value    .//*[@Id="menu-file"]    IsInView    ==    ${True}
+
+The Entries Of An Open Menu Are In View
+    [Documentation]    AccessKit hangs the open File menu below the ``menu-file`` button without bounds
+    ...    of its own, and the entries lie outside that button. They are judged against the window,
+    ...    so they are in view and visible in full.
+    BM.Pointer Click    .//*[@Id="menu-file"]
+    BM.Wait Until Attribute Value    .//*[@Id="menu-file-new"]    IsInView    ==    ${True}
+    ${bounds}=    BM.Get Attribute Value    .//*[@Id="menu-file-new"]    Bounds
+    BM.Get Attribute Value    .//*[@Id="menu-file-new"]    VisibleBounds    ==    ${bounds}
+    [Teardown]    BM.Keyboard Type    ${None}    <Escape>
+
 Selecting A Radio Button Updates The Status Bar
     BM.Pointer Click    .//*[@Id="radio-option-c"]
     BM.Wait Until Query    .//*[@Id="status-radio"]/@Name    ==    Radio: Option C
