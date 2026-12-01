@@ -4,7 +4,7 @@ No test uses the taskbar, the shell or applications that Windows ships; UI Autom
 
 ## 1. Before the change
 
-- [ ] 1.1 On the Windows lane with a real build (`just build-native`), read `@SupportedPatterns` of an open context-menu popup of the Qt test app and of an open popup of the QML test app, through a short BareMetal suite or `platynui-cli query` scoped to the app (design decision 9). Record here whether a popup's window advertises Activatable. If it does, verify by hand that activating its root with the Win32 window manager does not close it; if it does close, extend the root determination in 5.3 with a popup check and update design and spec before continuing.
+- [ ] 1.1 On the Windows lane with a real build (`just build-native`), read `@SupportedPatterns` of an open context-menu popup of the Qt test app, of an open popup of the QML test app and of an open native Win32 menu (`#32768`, the `--menu` mode of `apps/win32-test-window`), through a short BareMetal suite or `platynui-cli query` scoped to the app (design decision 9). Record here whether a popup's window advertises Activatable. If it does, verify by hand that activating its root with the Win32 window manager does not close it; if it does close, extend the root determination in 5.3 with a popup check and update design and spec before continuing.
 - [ ] 1.2 Record the Windows lane's state before the change: run `just test-acceptance-windows` and `uv run --no-sync robotcode results log --level WARN --execution-messages`, and note the result and the duration of the egui, Qt and QML suites here. The scenarios of `window-activation-state` are already recorded on the old activation path, in its archived tasks (2026-09-28).
 
 ## 2. Tests first — Robot Framework acceptance
@@ -13,6 +13,7 @@ Follow the `robot-test-style` skill.
 
 - [ ] 2.1 In `tests/acceptance/egui/auto_activate.robot`, add "Highlight Of Another Element Leaves The Text Field Focused", "Take Screenshot Of Another Element Leaves The Text Field Focused" and "Raising A Background Window Keeps The Application's Own Focus" (spec `window-activation`). Replace the comment at `auto_activate.robot:107-108`, which describes the ungated behavior. Verify on the Windows lane that the three fail before the change (`just test-acceptance-windows --profile real-windows run --suite "Tests.Acceptance.Egui.Auto Activate"`).
 - [ ] 2.2 In `tests/acceptance/egui/window_activation.robot`, add "Bring To Front On A Disabled Button Raises Its Window" and "A Pointer Action On A Disabled Element Still Raises Its Window", with a teardown that checks `chk-enable-conditional` again. Update the suite documentation, which says it runs only on X11 and the compositor although the Windows lane runs it too. Verify on the Windows lane that both fail before the change.
+- [ ] 2.3 In `tests/acceptance/win32/native_menu.robot`, add "A Click Opens The Native Menu And It Stays Open": `Pointer Click` on the menu bar entry `menu-file` with the default activation, then the entries stay in view for a while and a `Pointer Click` on `menu-file-new` reports `last-action-menu-file-new`. Remove the remark in the suite documentation that the tests open the menu with the keyboard because of the activation. Verify on the Windows lane that it fails before the change.
 
 ## 3. Tests first — Rust
 

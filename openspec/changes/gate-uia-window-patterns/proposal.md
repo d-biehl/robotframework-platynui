@@ -5,6 +5,7 @@
 The UI Automation provider advertises the eight window capability patterns (Activatable, Minimizable, Maximizable, Restorable, Closeable, Movable, Resizable, Responsive) only on elements with a UIA WindowPattern or TransformPattern. It hands out an instance of each of them for every element, though (`crates/provider-windows-uia/src/node.rs:503-524` versus `:560-568`). The runtime looks for "the element's window" through those instances (`crates/runtime/src/runtime/window.rs:44-58`), so on Windows every element is its own window. Activation of that "window" has been a UIA `SetFocus` on the element since October 2025 (`node.rs:588-636`). That has these effects:
 
 - Highlight, Take Screenshot and Pointer Move To move the keyboard focus inside the application to their target, which fires the application's focus handlers.
+- A click on a native Win32 menu bar entry opens the menu, and the focus set on that entry closes it again about half a second later; with `auto_activate=${False}`, or after activating the window separately, the menu stays open (measured 2026-12-01 on the Windows VM with the `--menu` mode of `apps/win32-test-window`, in BareMetal and in `platynui-cli`).
 - Bring To Front on a disabled element fails, because UIA refuses to focus it. The implicit activation before a click on such an element fails silently, and the window stays behind.
 - For a native control with its own window handle, activation waits up to one second for a foreground change it can never observe.
 - A minimized window is not restored when an element inside it is activated.
