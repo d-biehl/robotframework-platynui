@@ -51,6 +51,7 @@ from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtGui import QAction, QContextMenuEvent, QGuiApplication
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QGroupBox,
@@ -60,6 +61,7 @@ from PySide6.QtWidgets import (
     QMdiSubWindow,
     QMenu,
     QPushButton,
+    QTabBar,
     QVBoxLayout,
     QWidget,
 )
@@ -131,7 +133,13 @@ class MainWindow(QMainWindow):
     """Main window that owns the child dialogs and the geometry readout."""
 
     def __init__(
-        self, title: str, *, open_modal: bool = False, dialog_count: int = len(CHILD_DIALOGS), mdi: bool = False
+        self,
+        title: str,
+        *,
+        open_modal: bool = False,
+        dialog_count: int = len(CHILD_DIALOGS),
+        mdi: bool = False,
+        in_view: bool = False,
     ) -> None:
         super().__init__()
         _tag(self, 'main-window')
@@ -158,6 +166,8 @@ class MainWindow(QMainWindow):
         pick_button = QPushButton('Pick Me')
         _tag(pick_button, 'main-pick-button')
         central_layout.addWidget(pick_button)
+        if in_view:
+            self._build_in_view_widgets(central_layout)
         if mdi:
             self.setCentralWidget(self._mdi_area(central, central_layout))
         else:
@@ -175,6 +185,30 @@ class MainWindow(QMainWindow):
         self._timer.timeout.connect(self._refresh_readout)
         self._timer.start(250)
         self._refresh_readout()
+
+    def _build_in_view_widgets(self, layout: QVBoxLayout) -> None:
+        """Add a tab bar too narrow for its tabs and a combo box (visible-area suite).
+
+        The tab bar shows scroll buttons, Qt's ``Scroll Left`` / ``Scroll Right``, so its later
+        tabs start scrolled out of it and scrolling leaves a tab cut by an edge. Tabs and combo
+        entries are named by their text, the only accessible name Qt gives them. A click on a tab
+        and choosing an entry report the tab's or entry's text through the last-action label.
+        """
+        tabs = QTabBar()
+        _tag(tabs, 'in-view-tabs')
+        tabs.setUsesScrollButtons(True)
+        tabs.setExpanding(False)
+        tabs.setElideMode(Qt.TextElideMode.ElideNone)
+        for number in range(1, 13):
+            tabs.addTab(f'in-view-tab-{number:02}')
+        tabs.setFixedWidth(320)
+        tabs.tabBarClicked.connect(lambda index: self._report_action(tabs.tabText(index)) if index >= 0 else None)
+        layout.addWidget(tabs)
+        combo = QComboBox()
+        _tag(combo, 'in-view-combo')
+        combo.addItems([f'in-view-entry-{number}' for number in range(1, 4)])
+        combo.activated.connect(lambda index: self._report_action(combo.itemText(index)))
+        layout.addWidget(combo)
 
     def _mdi_area(self, page: QWidget, layout: QVBoxLayout) -> QMdiArea:
         """The MDI scenario: the central *page* inside a ``QMdiSubWindow`` offset in the main window.
@@ -385,6 +419,11 @@ def main(argv: list[str] | None = None) -> int:
         help='Put the central page into a QMdiSubWindow offset inside the main window (MDI scenario).',
     )
     parser.add_argument(
+        '--in-view',
+        action='store_true',
+        help='Add a scrolling tab bar and a combo box instead of the child dialogs (visible-area suite).',
+    )
+    parser.add_argument(
         '--log-level',
         choices=['error', 'warn', 'info', 'debug'],
         default='warn',
@@ -401,7 +440,11 @@ def main(argv: list[str] | None = None) -> int:
     QApplication.setDesktopFileName(args.app_id)
 
     app = QApplication(sys.argv[:1])
-    window = MainWindow(args.title, open_modal=args.open_modal, dialog_count=args.dialogs, mdi=args.mdi)
+    # The child dialogs would cover the in-view widgets, so --in-view opens none.
+    dialog_count = 0 if args.in_view else args.dialogs
+    window = MainWindow(
+        args.title, open_modal=args.open_modal, dialog_count=dialog_count, mdi=args.mdi, in_view=args.in_view
+    )
     window.show()
 
     if args.auto_close > 0:
