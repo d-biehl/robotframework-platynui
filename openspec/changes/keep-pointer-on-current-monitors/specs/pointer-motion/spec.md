@@ -4,7 +4,7 @@
 
 ### Requirement: A pointer target lands on a monitor
 
-A pointer target on no monitor SHALL move to the nearest point on a monitor, its edges included, and so SHALL a drag's start and end and every position a path move sends. A target on a monitor SHALL stay as it is. Without monitor information, targets SHALL be clamped to the desktop bounds.
+A pointer target on no monitor SHALL move to the nearest point on a monitor, its edges included, and so SHALL a drag's start and end. A target on a monitor SHALL stay as it is. Without monitor information, targets SHALL be clamped to the desktop bounds.
 
 #### Scenario: A target in a gap between monitors
 
@@ -30,14 +30,6 @@ Verified by a BareMetal mock suite.
 
 Verified by a BareMetal mock suite.
 
-#### Scenario: A path move does not leave the monitors
-
-- **GIVEN** the mock desktop and the pointer at (−1000, 2900) on the left monitor
-- **WHEN** the pointer moves along a path to (5000, 1000) on the right monitor, a line that crosses the gap below the centre monitor
-- **THEN** every position the pointer device receives SHALL lie on a monitor, and the last one SHALL be (5000, 1000)
-
-Verified by the pointer engine's unit tests over the mock pointer's recorded positions.
-
 #### Scenario: A desktop without monitor information
 
 - **GIVEN** desktop info with bounds (0, 0, 1920, 1080) and no monitors
@@ -53,6 +45,50 @@ Verified by the pointer engine's unit tests.
 - **THEN** the compositor SHALL report the pointer at (2400, 300), within one pixel
 
 Verified in CI against the headless PlatynUI compositor.
+
+#### Scenario: A gap between X11 monitors
+
+- **GIVEN** an X11 session whose RandR monitors are (0, 0, 1920, 1080) and (2400, 0, 1280, 720)
+- **WHEN** the pointer is moved to (2300, 300), in the gap between them
+- **THEN** the pointer SHALL be at (2400, 300), the nearest point on the second monitor
+
+Verified in the X11 acceptance lane, with the monitors defined by `xrandr --setmonitor` under Xvfb.
+
+### Requirement: A path move stays on the monitors
+
+A path move, a drag's included, SHALL take the monitors as one connected area. Where the path runs on monitors, it SHALL stay as it is. Where it would run through an area no monitor covers between two monitors that touch, it SHALL instead go from the one it leaves over their shared edge to the other, in steps no longer than the path's own. Between monitors that do not touch, the path SHALL stay as it is.
+
+#### Scenario: A path across a shared edge is unchanged
+
+- **GIVEN** the mock desktop and the pointer at (−1000, 1000) on the left monitor
+- **WHEN** the pointer moves along a path to (1000, 1000) on the centre monitor, across the edge the two share
+- **THEN** the positions SHALL be those the same move sends on a desktop without gaps
+
+Verified by the pointer engine's unit tests.
+
+#### Scenario: A path around a gap runs over the shared edge
+
+- **GIVEN** the mock desktop and the pointer at (−1000, 2900) on the left monitor
+- **WHEN** the pointer moves along a path to (5000, 1000) on the right monitor, a line that crosses the gap below the centre monitor
+- **THEN** every position SHALL lie on a monitor, the path SHALL pass (0, 2160), the corner of the edge the left and centre monitors share, no step SHALL be longer than the path's own steps, and the last position SHALL be (5000, 1000)
+
+Verified by the pointer engine's unit tests over the recorded positions.
+
+#### Scenario: Monitors that touch only at a corner
+
+- **GIVEN** monitors (0, 0, 1920, 1080) and (1920, 1080, 1920, 1080), and the pointer at (1000, 500)
+- **WHEN** the pointer moves along a path to (3000, 1600)
+- **THEN** every position SHALL lie on a monitor, and the path SHALL pass (1920, 1080), the corner the two share, without a step longer than the path's own
+
+Verified by the pointer engine's unit tests.
+
+#### Scenario: Monitors that do not touch
+
+- **GIVEN** monitors (0, 0, 1920, 1080) and (2400, 0, 1920, 1080), and the pointer at (1000, 500)
+- **WHEN** the pointer moves along a path to (3000, 500)
+- **THEN** the positions SHALL be those the same move sends on a desktop without gaps, and the last SHALL be (3000, 500)
+
+Verified by the pointer engine's unit tests.
 
 ### Requirement: Pointer moves use the monitors as they are now
 
