@@ -244,6 +244,10 @@ impl Runtime {
         });
 
         let providers_for_desktop: Vec<Arc<dyn UiTreeProvider>> = providers.clone();
+        let (desktop_bounds, monitor_count) = (desktop.bounds, desktop.monitors.len());
+        let desktop_node =
+            DesktopNode::new(desktop, platform.as_ref().map(|bundle| &bundle.desktop_info), providers_for_desktop);
+        DesktopNode::init_self(&desktop_node);
 
         let runtime = Self {
             registry,
@@ -251,11 +255,7 @@ impl Runtime {
             dispatcher,
             config,
             platform,
-            desktop: {
-                let node = DesktopNode::new(desktop, providers_for_desktop);
-                DesktopNode::init_self(&node);
-                node
-            },
+            desktop: desktop_node,
             pointer_engine: Mutex::new(pointer_engine),
             xpath_cache: Mutex::new(crate::xpath::XdmCache::new()),
             pointer_settings: Mutex::new(pointer_settings),
@@ -266,13 +266,12 @@ impl Runtime {
 
         runtime.log_unclaimed_settings(backend);
         let provider_ids: Vec<&str> = runtime.providers.iter().map(|provider| provider.descriptor().id).collect();
-        let desktop_info = runtime.desktop.info();
         tracing::info!(
             backend = backend.unwrap_or("none"),
             forced = forced_backend.is_some(),
             providers = ?provider_ids,
-            desktop = %desktop_info.bounds,
-            monitors = desktop_info.monitors.len(),
+            desktop = %desktop_bounds,
+            monitors = monitor_count,
             "runtime initialized"
         );
         Ok(runtime)

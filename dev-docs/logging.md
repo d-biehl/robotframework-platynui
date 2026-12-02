@@ -107,7 +107,7 @@ caller already has the failure.
 
 **warn** is for "PlatynUI does less than you asked, and here is what you lose": an application that
 stops answering accessibility calls, so its elements are missing or incomplete; a pointer target
-outside the desktop that is moved to the nearest edge; a setting that cannot be used and falls back
+on no monitor that is moved to the nearest point on one; a setting that cannot be used and falls back
 to its default; no platform backend, so pointer, keyboard, screenshot, highlight and window control
 are unavailable. A warning names the subject and states the consequence, so that the reader can
 decide whether to fix the environment, the configuration or the test. The strictest part of the
@@ -277,7 +277,7 @@ builds keep both warnings.
 A fallback in which an action proceeds differently from what was asked is recorded, at the level
 its consequence deserves:
 
-- **A pointer target outside the desktop** is moved to the nearest edge. That is a warning with the
+- **A pointer target on no monitor** is moved to the nearest point on one. That is a warning with the
   requested and the actual coordinates (`requested_x`, `requested_y`, `x`, `y`): the click lands
   somewhere the test did not ask for, and nothing in the keyword's result shows it.
 - **Keys that could not be released** after a keyboard error are an error, with the number of keys

@@ -115,7 +115,9 @@ DISPLAY_NUM=""
 if [ "$BACKEND" = "headless" ]; then
   echo "Starting Xvfb (headless) ..." >&2
   mkfifo "$DISPLAYFD_FIFO"
-  Xvfb -displayfd 3 -screen 0 1920x1080x24 -ac -nolisten tcp 3>"$DISPLAYFD_FIFO" &
+  # -noreset, as for Xephyr: without it Xvfb resets whenever its last client
+  # disconnects, which drops RandR monitors a suite defines with xrandr.
+  Xvfb -displayfd 3 -screen 0 1920x1080x24 -ac -nolisten tcp -noreset 3>"$DISPLAYFD_FIFO" &
   XSERVER_PID=$!
 elif grep -qi microsoft /proc/version 2>/dev/null; then
   # WSL: Xephyr's -displayfd is unreliable, so use a fixed display number.

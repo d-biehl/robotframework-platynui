@@ -34,7 +34,9 @@ impl Runtime {
         self.desktop.as_ui_node()
     }
 
-    pub fn desktop_info(&self) -> &platynui_core::platform::DesktopInfo {
+    /// The desktop info as the platform reports it now: its bounds and monitors follow layout
+    /// changes during a run. When the platform cannot be read, the last known info.
+    pub fn desktop_info(&self) -> platynui_core::platform::DesktopInfo {
         self.desktop.info()
     }
 

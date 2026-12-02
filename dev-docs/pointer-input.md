@@ -131,6 +131,32 @@ The motion mode controls how the pointer path is generated between start and tar
 
 Every mode except `Direct` ends its path with the **paced approach** described in §6: the last few steps before the target arrive spaced out in time, so the application sees the pointer move over the target before a click.
 
+### Desktops with several monitors
+
+A desktop made of several monitors is rarely a full rectangle. Monitors of different sizes, or monitors placed with an offset, leave areas that are inside the desktop's bounding rectangle but on no monitor. The pointer has nothing to show there, and the systems treat a pointer in such an area differently: some let it float, some pull it back to the monitor it came from. PlatynUI does not rely on either. It applies its own rule, the same on every platform: the pointer stays on the monitors.
+
+The examples below use a 1920×1080 monitor at (0, 0) and a 1280×720 monitor at (1920, 300) to its right. The two share the edge x = 1920 from y = 300 to y = 1020. The strip above the second monitor, from (1920, 0) to (3200, 300), is part of the bounding rectangle but on no monitor.
+
+**Where a target ends up.** A target on a monitor is used as it is. A target on no monitor moves to the nearest pixel of a monitor. A move to (2400, 100) ends at (2400, 300), on the top row of the second monitor, because that is closer than any point on the first monitor.
+
+"Pixel of a monitor" matters at the right and bottom edges. A monitor covers its left and top edge, but its right and bottom edge already belong to whatever lies beyond: the second monitor starts at y = 300 and is 720 high, so it shows the rows 300 to 1019, and the row 1020 is part of the area below it. A move to (2400, 1100) therefore ends at (2400, 1019), the monitor's last row, and not at (2400, 1020), which would leave the pointer in the gap on platforms that let it sit there. In the same way, a target beyond every monitor, (5000, −500), ends at (3199, 300), the second monitor's top-right pixel, and not at the corner of the bounding rectangle.
+
+When two monitors are equally near, the one the platform lists first wins. The same rule applies to a drag's start and end.
+
+A moved target is reported as a warning that gives the requested and the actual coordinates (`requested_x`, `requested_y`, `x`, `y`), because the click lands somewhere the caller did not ask for (see [logging.md](logging.md)). A desktop without monitor information keeps targets on the pixels of the desktop's bounds instead, by the same rule.
+
+**How a path gets from one monitor to another.** The monitors are taken as one connected area, the way a mouse sees them. Wherever the path between start and target runs on monitors, it stays exactly as the motion mode drew it. Where it would cut through an area no monitor covers, between two monitors that touch, that stretch is replaced by a detour over the edge the two monitors share:
+
+- A linear move from (1000, 100) to (2500, 400) would cross x = 1920 at about y = 284, above the second monitor. Instead, the pointer goes from where it leaves the first monitor to (1920, 300), the point of the shared edge nearest to that stretch, and from there onto the second monitor and on to the target.
+- Monitors that touch only at a corner are connected through that corner: the detour runs over the corner point.
+- A path that leaves a monitor and comes back to it, such as an overshoot past a target on the monitor's edge, takes the straight line between the two points instead, which stays on that monitor.
+
+A detour is sent in steps no longer than the path's own, so the motion keeps its pace, and the paced approach at the end of the path is unchanged. A detour is not reported: the target is the one the caller asked for, and only the way there differs.
+
+**Monitors that do not touch.** Some systems let monitors be placed with space between them. PlatynUI does not route between such monitors: the stretch between them is sent as the motion mode drew it, and only the target is kept on a monitor. How the pointer is shown while it crosses the space between them is the platform's business.
+
+**Layout changes during a run.** Each pointer action reads the monitors from the platform when it starts (see [architecture.md](architecture.md#53-desktop-document-node)). A monitor that is added, removed or moved during a run counts from the next action on.
+
 ## 5. Acceleration Profiles
 
 The acceleration profile determines how motion steps are distributed over time. It changes *when* the pointer pauses between steps — not the path shape.

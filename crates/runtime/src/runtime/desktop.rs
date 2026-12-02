@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use platynui_core::diagnostics::{Episode, Transitions};
-use platynui_core::platform::{DesktopInfo, MonitorInfo};
+use platynui_core::platform::{DesktopInfo, DesktopInfoProvider, MonitorInfo};
 use platynui_core::provider::UiTreeProvider;
 use platynui_core::ui::attribute_names;
 use platynui_core::ui::{
@@ -11,7 +11,9 @@ use platynui_core::ui::{
 };
 
 pub(super) struct DesktopNode {
-    info: DesktopInfo,
+    source: Arc<DesktopSource>,
+    name: String,
+    runtime_id: RuntimeId,
     attributes: Vec<Arc<dyn UiAttribute>>,
     supported: Vec<PatternName>,
     providers: Vec<Arc<dyn UiTreeProvider>>,
@@ -22,12 +24,24 @@ pub(super) struct DesktopNode {
 }
 
 impl DesktopNode {
-    pub(super) fn new(info: DesktopInfo, providers: Vec<Arc<dyn UiTreeProvider>>) -> Arc<Self> {
+    /// The desktop element, starting from `info`. With a `provider`, its geometry is read from
+    /// the platform each time it is needed (design D4); without one (the fallback desktop), `info`
+    /// stays as it is. The element does not keep the provider alive: once the runtime has shut
+    /// its platform down, the last info read stays.
+    pub(super) fn new(
+        info: DesktopInfo,
+        provider: Option<&Arc<dyn DesktopInfoProvider>>,
+        providers: Vec<Arc<dyn UiTreeProvider>>,
+    ) -> Arc<Self> {
         let mut info = info;
         info.runtime_id = RuntimeId::from(DESKTOP_RUNTIME_ID);
         let namespace = Namespace::Control;
         let mut attributes: Vec<Arc<dyn UiAttribute>> = Vec::new();
         let supported = vec![PatternName::from(pattern_names::DESKTOP)];
+        let source = Arc::new(DesktopSource { provider: provider.map(Arc::downgrade), last: Mutex::new(info.clone()) });
+        let geometry = |name: &str, read: fn(&DesktopInfo) -> UiValue| -> Arc<dyn UiAttribute> {
+            Arc::new(GeometryAttribute { namespace, name: name.to_owned(), source: Arc::clone(&source), read })
+        };
 
         attributes.push(attr(namespace, attribute_names::common::ROLE, UiValue::from("Desktop")));
         attributes.push(attr(namespace, attribute_names::common::NAME, UiValue::from(info.name.clone())));
@@ -47,27 +61,29 @@ impl DesktopNode {
             supported_patterns_value(&supported),
         ));
 
-        attributes.push(attr(namespace, attribute_names::element::BOUNDS, UiValue::from(info.bounds)));
+        attributes.push(geometry(attribute_names::element::BOUNDS, |info| UiValue::from(info.bounds)));
         attributes.push(attr(namespace, attribute_names::element::IS_VISIBLE, UiValue::from(true)));
         attributes.push(attr(namespace, attribute_names::element::IS_ENABLED, UiValue::from(true)));
         attributes.push(attr(namespace, attribute_names::element::IS_IN_VIEW, UiValue::from(true)));
         // The desktop is the root of the visible area: all of it can be seen.
-        attributes.push(attr(namespace, attribute_names::element::VISIBLE_BOUNDS, UiValue::from(info.bounds)));
+        attributes.push(geometry(attribute_names::element::VISIBLE_BOUNDS, |info| UiValue::from(info.bounds)));
 
-        // The display count is a `Vec` length (at most `isize::MAX`), so it always fits in i64.
-        #[allow(clippy::cast_possible_wrap)]
-        let display_count = info.display_count() as i64;
-        attributes.push(attr(namespace, attribute_names::desktop::DISPLAY_COUNT, UiValue::from(display_count)));
+        attributes.push(geometry(attribute_names::desktop::DISPLAY_COUNT, |info| {
+            // The display count is a `Vec` length (at most `isize::MAX`), so it always fits in i64.
+            #[allow(clippy::cast_possible_wrap)]
+            let display_count = info.display_count() as i64;
+            UiValue::from(display_count)
+        }));
         attributes.push(attr(namespace, attribute_names::desktop::OS_NAME, UiValue::from(info.os_name.clone())));
         attributes.push(attr(namespace, attribute_names::desktop::OS_VERSION, UiValue::from(info.os_version.clone())));
-        attributes.push(attr(
-            namespace,
-            attribute_names::desktop::MONITORS,
-            UiValue::Array(info.monitors.iter().map(monitor_to_value).collect()),
-        ));
+        attributes.push(geometry(attribute_names::desktop::MONITORS, |info| {
+            UiValue::Array(info.monitors.iter().map(monitor_to_value).collect())
+        }));
 
         Arc::new(Self {
-            info,
+            source,
+            name: info.name,
+            runtime_id: info.runtime_id,
             attributes,
             supported,
             providers,
@@ -76,8 +92,9 @@ impl DesktopNode {
         })
     }
 
-    pub(super) fn info(&self) -> &DesktopInfo {
-        &self.info
+    /// The desktop info as the platform reports it now; the last known info when the read fails.
+    pub(super) fn info(&self) -> DesktopInfo {
+        self.source.read()
     }
 
     pub(super) fn as_ui_node(self: &Arc<Self>) -> Arc<dyn UiNode> {
@@ -102,11 +119,11 @@ impl UiNode for DesktopNode {
     }
 
     fn name(&self) -> String {
-        self.info.name.clone()
+        self.name.clone()
     }
 
     fn runtime_id(&self) -> &RuntimeId {
-        &self.info.runtime_id
+        &self.runtime_id
     }
 
     fn parent(&self) -> Option<std::sync::Weak<dyn UiNode>> {
@@ -198,6 +215,57 @@ fn monitor_to_value(info: &MonitorInfo) -> UiValue {
         map.insert("ScaleFactor".to_string(), UiValue::from(scale));
     }
     UiValue::Object(map)
+}
+
+/// Where the desktop's geometry comes from: the platform, if there is one, and the last info read.
+/// The provider is held weakly, so a desktop element that outlives its runtime does not keep the
+/// platform connection open.
+struct DesktopSource {
+    provider: Option<Weak<dyn DesktopInfoProvider>>,
+    last: Mutex<DesktopInfo>,
+}
+
+impl DesktopSource {
+    /// Reads the desktop info from the platform and keeps it as the last known info; a failed
+    /// read returns the last known info and is recorded at debug level.
+    fn read(&self) -> DesktopInfo {
+        let read = self.provider.as_ref().and_then(Weak::upgrade).map(|provider| provider.desktop_info());
+        let mut last = self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        match read {
+            None => last.clone(),
+            Some(Ok(mut info)) => {
+                info.runtime_id = RuntimeId::from(DESKTOP_RUNTIME_ID);
+                last.clone_from(&info);
+                info
+            }
+            Some(Err(err)) => {
+                tracing::debug!(error = %err, "desktop info could not be read; the last known layout is used");
+                last.clone()
+            }
+        }
+    }
+}
+
+/// A desktop attribute that follows the platform's layout: read on every access.
+struct GeometryAttribute {
+    namespace: Namespace,
+    name: String,
+    source: Arc<DesktopSource>,
+    read: fn(&DesktopInfo) -> UiValue,
+}
+
+impl UiAttribute for GeometryAttribute {
+    fn namespace(&self) -> Namespace {
+        self.namespace
+    }
+
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn value(&self) -> UiValue {
+        (self.read)(&self.source.read())
+    }
 }
 
 struct DesktopAttribute {

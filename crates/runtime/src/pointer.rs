@@ -288,6 +288,9 @@ pub enum PointerError {
 pub(crate) struct PointerEngine<'a> {
     device: Arc<dyn PointerDevice>,
     desktop_bounds: Rect,
+    /// The monitors' rectangles in desktop coordinates; empty when the desktop
+    /// reports none, and the bounds are then the one area a target may reach.
+    monitors: Vec<Rect>,
     settings: PointerSettings,
     profile: PointerProfile,
     last_click: Option<ClickStamp>,
@@ -314,7 +317,7 @@ impl<'a> PointerEngine<'a> {
         profile: PointerProfile,
         sleep: &'a (dyn Fn(Duration) + Send + Sync),
     ) -> Self {
-        Self { device, desktop_bounds, settings, profile, last_click: None, sleep }
+        Self { device, desktop_bounds, monitors: Vec::new(), settings, profile, last_click: None, sleep }
     }
 
     pub fn set_settings(&mut self, settings: PointerSettings) {
@@ -326,8 +329,10 @@ impl<'a> PointerEngine<'a> {
         self.profile = profile;
     }
 
-    pub fn set_desktop_bounds(&mut self, bounds: Rect) {
+    /// Set the desktop the pointer moves on: its bounds and its monitors.
+    pub fn set_desktop(&mut self, bounds: Rect, monitors: Vec<Rect>) {
         self.desktop_bounds = bounds;
+        self.monitors = monitors;
     }
 
     pub fn default_button(&self) -> PointerButton {
@@ -535,21 +540,16 @@ impl<'a> PointerEngine<'a> {
         }
     }
 
+    /// `point` moved to the nearest point on a monitor (design D1), with a warning when it moves.
     fn clamp_to_desktop(&self, point: Point) -> Point {
-        let left = self.desktop_bounds.x();
-        let top = self.desktop_bounds.y();
-        let right = self.desktop_bounds.right();
-        let bottom = self.desktop_bounds.bottom();
-        let x = point.x().clamp(left, right);
-        let y = point.y().clamp(top, bottom);
-        let clamped = Point::new(x, y);
+        let clamped = nearest_on_monitors(point, &self.monitors, self.desktop_bounds);
         if clamped != point {
             tracing::warn!(
                 requested_x = point.x(),
                 requested_y = point.y(),
-                x,
-                y,
-                "pointer target is outside the desktop; the pointer moves to the nearest point on its edge instead"
+                x = clamped.x(),
+                y = clamped.y(),
+                "pointer target is on no monitor; the pointer moves to the nearest point on one instead"
             );
         }
         clamped
@@ -572,7 +572,7 @@ impl<'a> PointerEngine<'a> {
             return Ok(());
         }
 
-        let path = generate_path(start, target, &profile);
+        let path = route_on_monitors(start, generate_path(start, target, &profile), &self.monitors);
         if path.is_empty() {
             return Ok(());
         }
@@ -961,6 +961,138 @@ fn split_approach(path: &[Point], start: Point, target: Point, steps: u32) -> Op
     Some((body_len, tail))
 }
 
+/// The nearest point to `point` on a pixel of `rect`. A rectangle covers its left and top edge,
+/// but its right and bottom edge belong to whatever lies beyond: a 960-wide monitor at x 0 shows
+/// the columns 0 to 959. So the last column and row a point can reach are one pixel inside the
+/// right and bottom edge (a rectangle narrower than a pixel keeps its left or top edge).
+fn nearest_in(point: Point, rect: Rect) -> Point {
+    let last_x = (rect.right() - 1.0).max(rect.x());
+    let last_y = (rect.bottom() - 1.0).max(rect.y());
+    Point::new(point.x().clamp(rect.x(), last_x), point.y().clamp(rect.y(), last_y))
+}
+
+/// Whether `point` lies on `rect`, edges included.
+fn lies_on(point: Point, rect: &Rect) -> bool {
+    point.x() >= rect.x() && point.x() <= rect.right() && point.y() >= rect.y() && point.y() <= rect.bottom()
+}
+
+/// What two monitors share, edges included: an edge, a corner, or the area they overlap;
+/// `None` when they do not touch.
+fn shared_part(a: &Rect, b: &Rect) -> Option<Rect> {
+    let left = a.x().max(b.x());
+    let top = a.y().max(b.y());
+    let right = a.right().min(b.right());
+    let bottom = a.bottom().min(b.bottom());
+    (left <= right && top <= bottom).then(|| Rect::new(left, top, right - left, bottom - top))
+}
+
+/// The nearest point to `point` on a pixel of one of `monitors` (see [`nearest_in`]), the first
+/// listed on a tie (design D1); with no monitors, the nearest point on a pixel of `bounds`.
+fn nearest_on_monitors(point: Point, monitors: &[Rect], bounds: Rect) -> Point {
+    monitors
+        .iter()
+        .map(|monitor| nearest_in(point, *monitor))
+        .min_by(|a, b| distance(point, *a).total_cmp(&distance(point, *b)))
+        .unwrap_or_else(|| nearest_in(point, bounds))
+}
+
+/// `path`, which leads away from `start`, with every stretch through an area no monitor covers
+/// replaced by a detour over the monitors (design D2). A stretch runs from the last position on a
+/// monitor to the next one on a monitor; one between monitors that do not touch, or one before the
+/// path first reaches a monitor, stays as it is.
+fn route_on_monitors(start: Point, path: Vec<Point>, monitors: &[Rect]) -> Vec<Point> {
+    let on_a_monitor = |point: Point| monitors.iter().any(|monitor| lies_on(point, monitor));
+    if monitors.is_empty() || path.iter().all(|point| on_a_monitor(*point)) {
+        return path;
+    }
+    let step = std::iter::once(start)
+        .chain(path.iter().copied())
+        .collect::<Vec<_>>()
+        .windows(2)
+        .map(|pair| distance(pair[0], pair[1]))
+        .fold(0.0, f64::max);
+
+    let mut routed = Vec::with_capacity(path.len());
+    let mut stretch = Vec::new();
+    let mut last_on = on_a_monitor(start).then_some(start);
+    for point in path {
+        if !on_a_monitor(point) {
+            stretch.push(point);
+            continue;
+        }
+        let detour = if stretch.is_empty() {
+            None
+        } else {
+            last_on.and_then(|exit| detour(exit, &stretch, point, monitors, step))
+        };
+        if let Some(detour) = detour {
+            routed.extend(detour);
+        } else {
+            routed.append(&mut stretch);
+            routed.push(point);
+        }
+        stretch.clear();
+        last_on = Some(point);
+    }
+    routed.append(&mut stretch);
+    routed
+}
+
+/// The positions that replace `stretch`, which leaves the monitors after `exit` and reaches them
+/// again at `entry`, ending with `entry`; `None` when the two monitors do not touch. Back on the
+/// monitor it left, the detour is the straight line, which stays on that monitor; onto another
+/// monitor it runs over the point of their shared edge nearest to the stretch. No step is longer
+/// than `step`.
+fn detour(exit: Point, stretch: &[Point], entry: Point, monitors: &[Rect], step: f64) -> Option<Vec<Point>> {
+    let left: Vec<&Rect> = monitors.iter().filter(|monitor| lies_on(exit, monitor)).collect();
+    let reached: Vec<&Rect> = monitors.iter().filter(|monitor| lies_on(entry, monitor)).collect();
+
+    let mut corners = Vec::with_capacity(2);
+    if !left.iter().any(|a| reached.iter().any(|b| std::ptr::eq(*a, *b))) {
+        let shared = left.iter().find_map(|a| reached.iter().find_map(|b| shared_part(a, b)))?;
+        let via = std::iter::once(exit)
+            .chain(stretch.iter().copied())
+            .chain(std::iter::once(entry))
+            .map(|point| (point, nearest_in(point, shared)))
+            .min_by(|(p, a), (q, b)| distance(*p, *a).total_cmp(&distance(*q, *b)))
+            .map(|(_, nearest)| nearest)?;
+        corners.push(via);
+    }
+    corners.push(entry);
+
+    let mut points = Vec::new();
+    let mut from = exit;
+    for corner in corners {
+        points.extend(steps_between(from, corner, step));
+        from = corner;
+    }
+    if points.last() != Some(&entry) {
+        points.push(entry);
+    }
+    Some(points)
+}
+
+/// The positions after `from` up to and including `to` on the straight line between them, none
+/// farther apart than `step`; none when the two coincide.
+fn steps_between(from: Point, to: Point, step: f64) -> Vec<Point> {
+    let length = distance(from, to);
+    if length <= f64::EPSILON {
+        return Vec::new();
+    }
+    // A detour across a desktop has far fewer steps than 2^52; the ceiling is non-negative.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let count = if step > f64::EPSILON { (length / step).ceil().max(1.0) as usize } else { 1 };
+    (1..count)
+        .map(|index| {
+            // Step counts stay far below 2^52, so the conversions to f64 are exact.
+            #[allow(clippy::cast_precision_loss)]
+            let t = index as f64 / count as f64;
+            Point::new(from.x() + (to.x() - from.x()) * t, from.y() + (to.y() - from.y()) * t)
+        })
+        .chain(std::iter::once(to))
+        .collect()
+}
+
 fn generate_path(start: Point, target: Point, profile: &PointerProfile) -> Vec<Point> {
     let distance = distance(start, target);
     if distance <= f64::EPSILON {
@@ -1195,7 +1327,7 @@ mod tests {
     }
 
     #[rstest]
-    fn a_target_outside_the_desktop_is_clamped_with_a_warning() {
+    fn a_target_on_no_monitor_is_clamped_with_a_warning() {
         let device = Arc::new(RecordingPointer::new());
         let mut profile = PointerProfile::named_default();
         profile.after_move_delay = Duration::ZERO;
@@ -1210,15 +1342,154 @@ mod tests {
         );
 
         let (reached, log) = crate::test_support::logged(|| engine.move_to(Point::new(150.0, -20.0), None));
-        assert_eq!(reached.unwrap(), Point::new(100.0, 0.0));
+        assert_eq!(reached.unwrap(), Point::new(99.0, 0.0));
         let warnings = crate::test_support::records(&log, "WARN");
         assert_eq!(warnings.len(), 1, "{log}");
-        for expected in ["requested_x=150", "requested_y=-20", "x=100", "y=0", "outside the desktop"] {
+        for expected in ["requested_x=150", "requested_y=-20", "x=99", "y=0", "on no monitor"] {
             assert!(warnings[0].contains(expected), "missing {expected}: {log}");
         }
 
         let (_, log) = crate::test_support::logged(|| engine.move_to(Point::new(50.0, 50.0), None));
         assert!(crate::test_support::records(&log, "WARN").is_empty(), "a target inside is not reported: {log}");
+    }
+
+    // ── Spec: *A pointer target lands on a monitor* and *A path move stays on
+    //    the monitors* ────────────────────────────────────────────────────
+
+    /// The mock desktop's monitors: left, centre and right, with gaps inside
+    /// their bounding rectangle.
+    fn mock_monitors() -> Vec<Rect> {
+        vec![
+            Rect::new(-2160.0, -840.0, 2160.0, 3840.0),
+            Rect::new(0.0, 0.0, 3840.0, 2160.0),
+            Rect::new(3840.0, 540.0, 1920.0, 1080.0),
+        ]
+    }
+
+    fn union_of(monitors: &[Rect]) -> Rect {
+        monitors.iter().copied().reduce(|a, b| a.union(&b)).expect("at least one monitor")
+    }
+
+    fn on_a_monitor(point: Point, monitors: &[Rect]) -> bool {
+        monitors.iter().any(|m| {
+            point.x() >= m.x() - 1e-9
+                && point.x() <= m.right() + 1e-9
+                && point.y() >= m.y() - 1e-9
+                && point.y() <= m.bottom() + 1e-9
+        })
+    }
+
+    fn longest_step(from: Point, path: &[Point]) -> f64 {
+        std::iter::once(from)
+            .chain(path.iter().copied())
+            .collect::<Vec<_>>()
+            .windows(2)
+            .map(|w| distance(w[0], w[1]))
+            .fold(0.0, f64::max)
+    }
+
+    /// The positions a linear move from `from` to `to` sends on a desktop with
+    /// `monitors` (none: a desktop without gaps over their union).
+    fn positions(monitors: &[Rect], bounds: Rect, from: Point, to: Point) -> Vec<Point> {
+        let device = Arc::new(RecordingPointer::new());
+        let mut profile = PointerProfile::named_default();
+        profile.mode = PointerMotionMode::Linear;
+        profile.after_move_delay = Duration::ZERO;
+        profile.ensure_move_position = false;
+        profile.acceleration_profile = PointerAccelerationProfile::Constant;
+        let mut engine = PointerEngine::new(device.clone(), bounds, PointerSettings::default(), profile, &noop_sleep);
+        engine.set_desktop(bounds, monitors.to_vec());
+        engine.move_to(from, None).unwrap();
+        device.take_log();
+        engine.move_to(to, None).unwrap();
+        device
+            .take_log()
+            .into_iter()
+            .filter_map(|action| match action {
+                Action::Move(point) => Some(point),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[rstest]
+    #[case::in_a_gap(Point::new(5000.0, 100.0), Point::new(5000.0, 540.0))]
+    #[case::below_a_monitor(Point::new(5000.0, 1700.0), Point::new(5000.0, 1619.0))]
+    #[case::beyond_every_monitor(Point::new(9000.0, -2000.0), Point::new(5759.0, 540.0))]
+    #[case::on_a_monitor(Point::new(1000.0, 1000.0), Point::new(1000.0, 1000.0))]
+    fn a_target_ends_on_the_nearest_monitor(#[case] target: Point, #[case] expected: Point) {
+        let monitors = mock_monitors();
+        assert_eq!(nearest_on_monitors(target, &monitors, union_of(&monitors)), expected);
+    }
+
+    #[rstest]
+    fn a_tie_goes_to_the_monitor_listed_first() {
+        // (99, 50) and (201, 50) are both 51 away from (150, 50).
+        let monitors = [Rect::new(0.0, 0.0, 100.0, 100.0), Rect::new(201.0, 0.0, 100.0, 100.0)];
+        assert_eq!(
+            nearest_on_monitors(Point::new(150.0, 50.0), &monitors, union_of(&monitors)),
+            Point::new(99.0, 50.0)
+        );
+    }
+
+    #[rstest]
+    fn without_monitors_a_target_is_clamped_to_the_bounds() {
+        let bounds = Rect::new(0.0, 0.0, 1920.0, 1080.0);
+        assert_eq!(nearest_on_monitors(Point::new(2500.0, -100.0), &[], bounds), Point::new(1919.0, 0.0));
+    }
+
+    #[rstest]
+    fn a_path_across_a_shared_edge_is_unchanged() {
+        let monitors = mock_monitors();
+        let bounds = union_of(&monitors);
+        let (from, to) = (Point::new(-1000.0, 1000.0), Point::new(1000.0, 1000.0));
+        assert_eq!(positions(&monitors, bounds, from, to), positions(&[], bounds, from, to));
+    }
+
+    #[rstest]
+    fn a_path_around_a_gap_runs_over_the_shared_edge() {
+        let monitors = mock_monitors();
+        let bounds = union_of(&monitors);
+        let (from, to) = (Point::new(-1000.0, 2900.0), Point::new(5000.0, 1000.0));
+        let routed = positions(&monitors, bounds, from, to);
+        let straight = positions(&[], bounds, from, to);
+        assert!(
+            routed.iter().all(|p| on_a_monitor(*p, &monitors)),
+            "off the monitors: {:?}",
+            routed.iter().find(|p| !on_a_monitor(**p, &monitors))
+        );
+        assert!(
+            routed.iter().any(|p| distance(*p, Point::new(0.0, 2159.0)) < 1e-6),
+            "passes (0, 2159), the last pixel of the shared edge"
+        );
+        assert!(
+            longest_step(from, &routed) <= longest_step(from, &straight) + 1e-6,
+            "no step longer than the path's own"
+        );
+        assert_eq!(routed.last(), Some(&to));
+    }
+
+    #[rstest]
+    fn a_path_between_monitors_touching_at_a_corner_runs_over_the_corner() {
+        let monitors = [Rect::new(0.0, 0.0, 1920.0, 1080.0), Rect::new(1920.0, 1080.0, 1920.0, 1080.0)];
+        let bounds = union_of(&monitors);
+        let (from, to) = (Point::new(1000.0, 500.0), Point::new(3000.0, 1600.0));
+        let routed = positions(&monitors, bounds, from, to);
+        let straight = positions(&[], bounds, from, to);
+        assert!(routed.iter().all(|p| on_a_monitor(*p, &monitors)), "off the monitors");
+        assert!(routed.iter().any(|p| distance(*p, Point::new(1920.0, 1080.0)) < 1e-6), "passes the corner");
+        assert!(longest_step(from, &routed) <= longest_step(from, &straight) + 1e-6);
+        assert_eq!(routed.last(), Some(&to));
+    }
+
+    #[rstest]
+    fn a_path_between_monitors_that_do_not_touch_is_unchanged() {
+        let monitors = [Rect::new(0.0, 0.0, 1920.0, 1080.0), Rect::new(2400.0, 0.0, 1920.0, 1080.0)];
+        let bounds = union_of(&monitors);
+        let (from, to) = (Point::new(1000.0, 500.0), Point::new(3000.0, 500.0));
+        let routed = positions(&monitors, bounds, from, to);
+        assert_eq!(routed, positions(&[], bounds, from, to));
+        assert_eq!(routed.last(), Some(&to));
     }
 
     /// A device that cannot report the physical pointer position — models the

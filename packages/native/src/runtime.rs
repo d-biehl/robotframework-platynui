@@ -1301,7 +1301,7 @@ impl PyRuntime {
     fn desktop_info(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let runtime = self.runtime()?;
         let info = runtime.desktop_info();
-        desktop_info_to_py(py, info)
+        desktop_info_to_py(py, &info)
     }
 
     /// Sets focus to ``node``.

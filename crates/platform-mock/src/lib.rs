@@ -15,7 +15,7 @@ mod window_manager;
 pub use factory::{MOCK_PLATFORM_FACTORY, MockPlatformFactory, create_mock_bundle};
 
 // Export mock components as public static references for direct use
-pub use desktop::MOCK_PLATFORM;
+pub use desktop::{MOCK_PLATFORM, fail_desktop_reads, reset_desktop_state, set_mock_monitors};
 pub use highlight::MOCK_HIGHLIGHT;
 pub use keyboard::MOCK_KEYBOARD;
 pub use pointer::MOCK_POINTER;

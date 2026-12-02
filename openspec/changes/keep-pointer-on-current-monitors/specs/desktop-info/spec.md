@@ -8,7 +8,7 @@ The desktop information a runtime reports — the desktop's bounds and its monit
 
 ### Requirement: Desktop info describes the monitors as they are now
 
-The runtime's desktop info, and the desktop element's bounds, display count and monitors, SHALL describe the monitors the platform reports at the time they are read. When the platform cannot be read, the last desktop info that was read SHALL be reported, and the failure SHALL be recorded at debug level.
+The runtime's desktop info, and the desktop element's bounds, display count and monitors, SHALL describe the monitors the platform reports at the time they are read. When the platform cannot be read, the last desktop info that was read SHALL be reported, and the failure SHALL be recorded at debug level. A desktop element that outlives its runtime SHALL NOT keep the runtime's platform connection open, and SHALL report the last desktop info that was read.
 
 #### Scenario: The layout changes during a run
 
@@ -25,5 +25,13 @@ Verified by a runtime test through the mock platform's monitor hook.
 - **WHEN** the next read of the platform fails
 - **THEN** the runtime's desktop info SHALL still report the mock desktop's bounds and monitors
 - **AND** a debug record SHALL name the failure
+
+Verified by a runtime test through the mock platform's monitor hook.
+
+#### Scenario: A desktop element outlives its runtime
+
+- **GIVEN** the desktop element of a runtime on the mock desktop
+- **WHEN** the runtime is dropped, and the mock monitors are then replaced by a single monitor (0, 0, 800, 600)
+- **THEN** the element's `Bounds` SHALL still be the mock desktop's bounds (−2160, −840, 7920, 3840)
 
 Verified by a runtime test through the mock platform's monitor hook.

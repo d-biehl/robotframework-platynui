@@ -298,6 +298,7 @@ jobs:
             at-spi2-core \
             libglib2.0-bin \
             x11-xkb-utils \
+            x11-xserver-utils \
             libxkbcommon-x11-0 \
             fuse3 \
             libgl1-mesa-dri \

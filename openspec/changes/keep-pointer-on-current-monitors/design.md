@@ -36,9 +36,10 @@ See proposal.md for the motivation and the delta specs for the requirements.
 
 ## Decisions
 
-### D1 — The nearest point on a monitor
+### D1 — The nearest pixel of a monitor
 
-A point is clamped to each monitor's rectangle, edges included, and the closest of these points wins; on a tie, the monitor listed first in desktop info. A point on a monitor is its own nearest point, so it is unchanged. With no monitors, the desktop bounds are the one rectangle, which is today's behavior.
+A point is clamped to the pixels of each monitor, and the closest of these points wins; on a tie, the monitor listed first in desktop info. A monitor covers its left and top edge, but its right and bottom edge belong to the area beyond it: a 960-wide monitor at x 0 shows the columns 0 to 959. So a point is clamped to the range from the left edge to one pixel inside the right edge, and from the top edge to one pixel inside the bottom edge. A point on a monitor is its own nearest point, so it is unchanged. With no monitors, the desktop bounds are the one rectangle, clamped in the same way.
+- *Rejected:* clamping to the closed rectangle, edges included. A target right of or below a monitor would end on the column or row just past it, which in a gap is still on no monitor; on platforms that let the pointer sit there (niri's absolute moves, Xorg with monitors that do not touch, Xvfb), the pointer would stay in the gap.
 - *Rejected:* the monitor whose centre is nearest. On monitors of different sizes it picks a monitor whose edge is farther away.
 
 ### D2 — A path goes round a gap over the shared edge
@@ -47,7 +48,7 @@ The monitors are taken as one connected area, the layout a desktop offers by def
 
 Monitors that do not touch get no routing of their own: a stretch between them is sent as it is. Only the target is kept on a monitor (D1), so the move still ends on screen.
 
-A detour is sent in steps no longer than the path's own, so the motion keeps its pace. The paced approach at the end of the path runs on the target's monitor, because the target is on one (D1). Only a clamped target or drag end is warned about, as the diagnostic-logging requirement names; a detour is not something the caller asked for.
+A detour is sent in steps no longer than the path's own, so it does not jump. The move's duration stays the one of the straight move, so a detour, which is longer, is sent a little faster. The paced approach at the end of the path runs on the target's monitor, because the target is on one (D1). Only a clamped target or drag end is warned about, as the diagnostic-logging requirement names; a detour is not something the caller asked for.
 
 The rule is the engine's own and the same on every platform. It does not rely on how a platform treats a pointer on no monitor, which differs (see Context), and it imitates none of them.
 - *Rejected:* clamping every position to the nearest monitor. Where a path runs deep through a gap, the nearest monitor switches halfway, and the pointer jumps across the gap's corner in the middle of a stretch.
@@ -60,10 +61,10 @@ The rule is the engine's own and the same on every platform. It does not rely on
 
 ### D4 — Desktop info is read when it is needed
 
-The desktop element keeps the platform's desktop-info provider (none for the fallback desktop) and the last info it read. Reading desktop info asks the provider, sets the desktop's runtime id as `DesktopNode::new` does today, stores the result as the last known info, and returns it. A failed read returns the last known info and is recorded at debug level. The read happens:
+The desktop element keeps a weak reference to the platform's desktop-info provider (none for the fallback desktop) and the last info it read. The weak reference keeps a desktop element that outlives its runtime from holding the platform connection open; once the runtime has released its platform, the element reports the last info it read. Reading desktop info asks the provider, sets the desktop's runtime id as `DesktopNode::new` does today, stores the result as the last known info, and returns it. A failed read returns the last known info and is recorded at debug level. The read happens:
 - in `Runtime::desktop_info()`, which returns the info by value;
 - at the start of every pointer action;
-- when the desktop element's `Bounds`, `DisplayCount` or `Monitors` attribute is read.
+- when the desktop element's `Bounds`, `VisibleBounds` (the whole desktop, so its bounds), `DisplayCount` or `Monitors` attribute is read.
 
 Its other attributes stay fixed.
 
@@ -86,7 +87,10 @@ A read costs a RandR request on X11 and a copy on Wayland and Windows, so readin
   - a headless compositor with a configuration file that places a 1920×1080 output at (0, 0) and a 1280×720 output at (1920, 300);
   - the CLI moves the pointer to (2400, 100) inside that session;
   - the compositor's `get_pointer_position` must report (2400, 300).
-- **X11 acceptance check:** a suite in the X11 lanes defines two RandR monitors with a gap on the Xvfb screen (`xrandr --setmonitor`) in its setup and removes them in its teardown, moves the pointer into the gap, and reads where it ended up.
+- **X11 acceptance check:** a suite in the X11 lanes splits the session's 1920×1080 screen into two RandR monitors with a gap between them (`xrandr --setmonitor`) in its setup and removes them in its teardown, moves the pointer into the gap, and reads where it ended up.
+  - The monitors must lie on the screen: the X server keeps the pointer on the screen, not on its monitors, so a monitor beyond the screen cannot be reached.
+  - One of them takes over the screen's output, or the screen's own monitor, which covers the whole screen, stays listed and closes the gap.
+  - The lane starts Xvfb with `-noreset`, as it already starts Xephyr. Without it, Xvfb resets whenever its last client disconnects and drops the monitors the suite defined.
 
 ## Risks / Trade-offs
 

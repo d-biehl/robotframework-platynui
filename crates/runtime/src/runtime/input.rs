@@ -9,7 +9,7 @@ use platynui_core::ui::UiNode;
 
 use crate::keyboard::{KeyboardEngine, KeyboardMode, resolve_profile as resolve_keyboard_profile};
 use crate::keyboard_sequence::KeyboardSequence;
-use crate::pointer::{PointerError, PointerOverrides, PointerProfile, PointerSettings};
+use crate::pointer::{PointerEngine, PointerError, PointerOverrides, PointerProfile, PointerSettings};
 
 use super::error::KeyboardActionError;
 use super::{Runtime, default_sleep};
@@ -139,12 +139,10 @@ impl Runtime {
     // (CLI, Python bindings).
     #[allow(clippy::needless_pass_by_value)]
     pub fn pointer_move_to(&self, point: Point, overrides: Option<PointerOverrides>) -> Result<Point, PointerError> {
-        let bounds = self.desktop.info().bounds;
-        let mut guard = self.pointer_engine.lock().map_err(|_| PointerError::Poisoned)?;
-        let engine = guard.as_mut().ok_or(PointerError::MissingDevice)?;
-        engine.set_desktop_bounds(bounds);
-        let overrides_ref = overrides.as_ref();
-        engine.move_to(point, overrides_ref)
+        self.with_pointer_engine(|engine| {
+            let overrides_ref = overrides.as_ref();
+            engine.move_to(point, overrides_ref)
+        })
     }
 
     /// Clicks `button` (or the default button) once, after moving to `target` if one is given.
@@ -165,12 +163,10 @@ impl Runtime {
         button: Option<PointerButton>,
         overrides: Option<PointerOverrides>,
     ) -> Result<(), PointerError> {
-        let bounds = self.desktop.info().bounds;
-        let mut guard = self.pointer_engine.lock().map_err(|_| PointerError::Poisoned)?;
-        let engine = guard.as_mut().ok_or(PointerError::MissingDevice)?;
-        engine.set_desktop_bounds(bounds);
-        let overrides_ref = overrides.as_ref();
-        engine.click(target, button, overrides_ref)
+        self.with_pointer_engine(|engine| {
+            let overrides_ref = overrides.as_ref();
+            engine.click(target, button, overrides_ref)
+        })
     }
 
     /// Clicks `button` (or the default button) `clicks` times, after moving to `target` if one is given.
@@ -193,12 +189,10 @@ impl Runtime {
         clicks: u32,
         overrides: Option<PointerOverrides>,
     ) -> Result<(), PointerError> {
-        let bounds = self.desktop.info().bounds;
-        let mut guard = self.pointer_engine.lock().map_err(|_| PointerError::Poisoned)?;
-        let engine = guard.as_mut().ok_or(PointerError::MissingDevice)?;
-        engine.set_desktop_bounds(bounds);
-        let overrides_ref = overrides.as_ref();
-        engine.multi_click(target, button, clicks, overrides_ref)
+        self.with_pointer_engine(|engine| {
+            let overrides_ref = overrides.as_ref();
+            engine.multi_click(target, button, clicks, overrides_ref)
+        })
     }
 
     /// Presses `button` (or the default button), after moving to `target` if one is given.
@@ -219,16 +213,14 @@ impl Runtime {
         button: Option<PointerButton>,
         overrides: Option<PointerOverrides>,
     ) -> Result<(), PointerError> {
-        let bounds = self.desktop.info().bounds;
-        let mut guard = self.pointer_engine.lock().map_err(|_| PointerError::Poisoned)?;
-        let engine = guard.as_mut().ok_or(PointerError::MissingDevice)?;
-        engine.set_desktop_bounds(bounds);
-        let overrides_ref = overrides.as_ref();
-        let resolved_button = button.unwrap_or_else(|| engine.default_button());
-        if let Some(point) = target {
-            engine.move_to(point, overrides_ref)?;
-        }
-        engine.press(resolved_button, overrides_ref)
+        self.with_pointer_engine(|engine| {
+            let overrides_ref = overrides.as_ref();
+            let resolved_button = button.unwrap_or_else(|| engine.default_button());
+            if let Some(point) = target {
+                engine.move_to(point, overrides_ref)?;
+            }
+            engine.press(resolved_button, overrides_ref)
+        })
     }
 
     /// Releases `button` (or the default button), after moving to `target` if one is given.
@@ -249,16 +241,14 @@ impl Runtime {
         button: Option<PointerButton>,
         overrides: Option<PointerOverrides>,
     ) -> Result<(), PointerError> {
-        let bounds = self.desktop.info().bounds;
-        let mut guard = self.pointer_engine.lock().map_err(|_| PointerError::Poisoned)?;
-        let engine = guard.as_mut().ok_or(PointerError::MissingDevice)?;
-        engine.set_desktop_bounds(bounds);
-        let overrides_ref = overrides.as_ref();
-        let resolved_button = button.unwrap_or_else(|| engine.default_button());
-        if let Some(point) = target {
-            engine.move_to(point, overrides_ref)?;
-        }
-        engine.release(resolved_button, overrides_ref)
+        self.with_pointer_engine(|engine| {
+            let overrides_ref = overrides.as_ref();
+            let resolved_button = button.unwrap_or_else(|| engine.default_button());
+            if let Some(point) = target {
+                engine.move_to(point, overrides_ref)?;
+            }
+            engine.release(resolved_button, overrides_ref)
+        })
     }
 
     /// Scrolls by `delta`.
@@ -273,12 +263,10 @@ impl Runtime {
     // (CLI, Python bindings).
     #[allow(clippy::needless_pass_by_value)]
     pub fn pointer_scroll(&self, delta: ScrollDelta, overrides: Option<PointerOverrides>) -> Result<(), PointerError> {
-        let bounds = self.desktop.info().bounds;
-        let mut guard = self.pointer_engine.lock().map_err(|_| PointerError::Poisoned)?;
-        let engine = guard.as_mut().ok_or(PointerError::MissingDevice)?;
-        engine.set_desktop_bounds(bounds);
-        let overrides_ref = overrides.as_ref();
-        engine.scroll(delta, overrides_ref)
+        self.with_pointer_engine(|engine| {
+            let overrides_ref = overrides.as_ref();
+            engine.scroll(delta, overrides_ref)
+        })
     }
 
     /// Drags from `start` to `end` with `button` (or the default button) held down.
@@ -300,12 +288,24 @@ impl Runtime {
         button: Option<PointerButton>,
         overrides: Option<PointerOverrides>,
     ) -> Result<(), PointerError> {
-        let bounds = self.desktop.info().bounds;
+        self.with_pointer_engine(|engine| {
+            let overrides_ref = overrides.as_ref();
+            engine.drag(start, end, button, overrides_ref)
+        })
+    }
+
+    /// Runs `action` on the pointer engine, after setting the desktop it moves on — the bounds and
+    /// the monitors — from the desktop info (design D3).
+    fn with_pointer_engine<T>(
+        &self,
+        action: impl FnOnce(&mut PointerEngine<'static>) -> Result<T, PointerError>,
+    ) -> Result<T, PointerError> {
+        let info = self.desktop.info();
+        let monitors = info.monitors.iter().map(|monitor| monitor.bounds).collect();
         let mut guard = self.pointer_engine.lock().map_err(|_| PointerError::Poisoned)?;
         let engine = guard.as_mut().ok_or(PointerError::MissingDevice)?;
-        engine.set_desktop_bounds(bounds);
-        let overrides_ref = overrides.as_ref();
-        engine.drag(start, end, button, overrides_ref)
+        engine.set_desktop(info.bounds, monitors);
+        action(engine)
     }
 
     /// Presses (and keeps pressed) the keys of `sequence`.
@@ -479,6 +479,80 @@ mod tests {
         );
 
         runtime.shutdown();
+    }
+
+    // ── Spec: *Desktop info describes the monitors as they are now* and
+    //    *Pointer moves use the monitors as they are now* ──────────────────
+
+    #[rstest]
+    #[serial]
+    fn a_layout_change_during_a_run_is_seen(rt_runtime_platform: Runtime) {
+        use platynui_core::platform::MonitorInfo;
+        use platynui_core::types::Rect;
+        use platynui_core::ui::{Namespace, UiValue};
+        use platynui_platform_mock::{reset_desktop_state, set_mock_monitors};
+
+        reset_desktop_state();
+        reset_pointer_state();
+        let runtime = rt_runtime_platform;
+        configure_pointer_for_tests(&runtime);
+        set_mock_monitors(vec![MonitorInfo::new("only", Rect::new(0.0, 0.0, 800.0, 600.0))]);
+
+        let info = runtime.desktop_info();
+        assert_eq!(info.bounds, Rect::new(0.0, 0.0, 800.0, 600.0));
+        assert_eq!(info.monitors.len(), 1);
+        let desktop = runtime.desktop_node();
+        let read = |name: &str| desktop.attribute(Namespace::Control, name).map(|attribute| attribute.value());
+        assert_eq!(read("Bounds"), Some(UiValue::from(Rect::new(0.0, 0.0, 800.0, 600.0))));
+        assert_eq!(read("DisplayCount"), Some(UiValue::from(1_i64)));
+
+        runtime.pointer_move_to(Point::new(1000.0, 1000.0), Some(zero_overrides())).expect("move succeeds");
+        let log = take_pointer_log();
+        assert!(
+            matches!(log.last(), Some(PointerLogEntry::Move(p)) if *p == Point::new(799.0, 599.0)),
+            "the move ends on the new monitor's last pixel: {log:?}"
+        );
+        reset_desktop_state();
+    }
+
+    #[rstest]
+    #[serial]
+    fn a_desktop_element_outliving_its_runtime_keeps_the_last_layout(rt_runtime_platform: Runtime) {
+        use platynui_core::platform::MonitorInfo;
+        use platynui_core::types::Rect;
+        use platynui_core::ui::{Namespace, UiValue};
+        use platynui_platform_mock::{reset_desktop_state, set_mock_monitors};
+
+        reset_desktop_state();
+        let runtime = rt_runtime_platform;
+        let desktop = runtime.desktop_node();
+        drop(runtime);
+        set_mock_monitors(vec![MonitorInfo::new("only", Rect::new(0.0, 0.0, 800.0, 600.0))]);
+        let bounds = desktop.attribute(Namespace::Control, "Bounds").map(|attribute| attribute.value());
+        assert_eq!(
+            bounds,
+            Some(UiValue::from(Rect::new(-2160.0, -840.0, 7920.0, 3840.0))),
+            "the platform the runtime released is not read any more"
+        );
+        reset_desktop_state();
+    }
+
+    #[rstest]
+    #[serial]
+    fn a_failed_desktop_read_keeps_the_last_layout(rt_runtime_platform: Runtime) {
+        use platynui_core::types::Rect;
+        use platynui_platform_mock::{fail_desktop_reads, reset_desktop_state};
+
+        reset_desktop_state();
+        let runtime = rt_runtime_platform;
+        fail_desktop_reads(true);
+        let (info, log) = crate::test_support::logged(|| runtime.desktop_info());
+        fail_desktop_reads(false);
+        assert_eq!(info.bounds, Rect::new(-2160.0, -840.0, 7920.0, 3840.0), "the last known layout");
+        assert_eq!(info.monitors.len(), 3);
+        let debug = crate::test_support::records(&log, "DEBUG");
+        assert!(debug.iter().any(|line| line.contains("a test made the read fail")), "the failure is recorded: {log}");
+        reset_desktop_state();
     }
 
     #[rstest]

@@ -28,7 +28,7 @@ struct DesktopSummary {
 }
 
 pub fn run(runtime: &Runtime, format: OutputFormat) -> CliResult<String> {
-    let summary = DesktopSummary::from_info(runtime.desktop_info());
+    let summary = DesktopSummary::from_info(&runtime.desktop_info());
     let output = match format {
         OutputFormat::Text => render_info_text(&summary),
         OutputFormat::Json => render_info_json(&summary)?,
@@ -127,7 +127,7 @@ mod tests {
 
     #[rstest]
     fn desktop_summary_uses_mock_desktop(runtime: Runtime) {
-        let summary = DesktopSummary::from_info(runtime.desktop_info());
+        let summary = DesktopSummary::from_info(&runtime.desktop_info());
 
         assert_eq!(summary.name, "Mock Desktop");
         assert_eq!(summary.display_count, 3);

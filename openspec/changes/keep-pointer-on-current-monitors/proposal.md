@@ -8,7 +8,7 @@ The rectangle is also stale. The runtime reads desktop info once, when it is cre
 
 ## What Changes
 
-- **A pointer target lands on a monitor.** A target on no monitor moves to the nearest point on one. The same holds for a drag's start and end. A desktop without monitor information (the fallback desktop of a runtime without a platform) keeps clamping to its bounds.
+- **A pointer target lands on a monitor.** A target on no monitor moves to the nearest pixel of one. The same holds for a drag's start and end. A desktop without monitor information (the fallback desktop of a runtime without a platform) keeps clamping to its bounds.
 - **A path move goes round gaps.** The monitors are taken as one connected area. Where a path runs on monitors it is unchanged. Where it would run through an area no monitor covers between two monitors that touch, it goes over their shared edge instead. The rule is the runtime's own and the same on every platform; no platform's way of handling a pointer on no monitor is relied on or imitated. Monitors that do not touch get no routing of their own: the path between them stays as it is, and only the target is kept on a monitor.
 - **The warning follows.** The fallback warning for a clamped target now says that the target was on no monitor, and gives the requested and the actual coordinates, as before.
 - **Desktop info is current.** The runtime reads desktop info from the platform when it is asked for it and before every pointer action, instead of once at creation. The desktop element's bounds, display count and monitors follow. If a read fails, the last known info is used and the failure is logged at debug level.
@@ -25,6 +25,7 @@ The rectangle is also stale. The runtime reads desktop info once, when it is cre
 
 - `pointer-motion`: new requirements that a pointer target and every step of a move stay on a monitor, and that the monitors are the ones the platform reports at the time of the move.
 - `diagnostic-logging`: the requirement "Fallbacks that change an action's effect are reported" names the clamped target as one on no monitor, moved to the nearest point on one.
+- `wayland-desktop-coordinates`: the requirement "A pointer move lands at the requested desktop point" keeps a target on no monitor on the nearest monitor instead of clamping it to the desktop bounds; its scenarios are unchanged.
 
 ## Impact
 

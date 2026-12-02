@@ -4,7 +4,7 @@
 
 ### Requirement: A pointer target lands on a monitor
 
-A pointer target on no monitor SHALL move to the nearest point on a monitor, its edges included, and so SHALL a drag's start and end. A target on a monitor SHALL stay as it is. Without monitor information, targets SHALL be clamped to the desktop bounds.
+A pointer target on no monitor SHALL move to the nearest pixel of a monitor, and so SHALL a drag's start and end. A monitor covers its left and top edge, while its right and bottom edge belong to the area beyond it, so a target beyond them SHALL end on the monitor's last column or row. A target on a monitor SHALL stay as it is. Without monitor information, targets SHALL be kept on the desktop bounds in the same way.
 
 #### Scenario: A target in a gap between monitors
 
@@ -18,9 +18,17 @@ Verified by a BareMetal mock suite and by the pointer engine's unit tests.
 
 - **GIVEN** the mock desktop
 - **WHEN** the pointer is moved to (9000, −2000)
-- **THEN** the pointer SHALL be at (5760, 540), the right monitor's top-right corner
+- **THEN** the pointer SHALL be at (5759, 540), the right monitor's top-right pixel
 
 Verified by a BareMetal mock suite.
+
+#### Scenario: A target below a monitor
+
+- **GIVEN** the mock desktop
+- **WHEN** the pointer is moved to (5000, 1700), below the right monitor, which ends at y 1620
+- **THEN** the pointer SHALL be at (5000, 1619), on the right monitor's last row
+
+Verified by a BareMetal mock suite and by the pointer engine's unit tests.
 
 #### Scenario: A target on a monitor stays where it is
 
@@ -34,7 +42,7 @@ Verified by a BareMetal mock suite.
 
 - **GIVEN** desktop info with bounds (0, 0, 1920, 1080) and no monitors
 - **WHEN** the pointer is moved to (2500, −100)
-- **THEN** the pointer SHALL be at (1920, 0)
+- **THEN** the pointer SHALL be at (1919, 0)
 
 Verified by the pointer engine's unit tests.
 
@@ -48,11 +56,19 @@ Verified in CI against the headless PlatynUI compositor.
 
 #### Scenario: A gap between X11 monitors
 
-- **GIVEN** an X11 session whose RandR monitors are (0, 0, 1920, 1080) and (2400, 0, 1280, 720)
-- **WHEN** the pointer is moved to (2300, 300), in the gap between them
-- **THEN** the pointer SHALL be at (2400, 300), the nearest point on the second monitor
+- **GIVEN** an X11 session whose 1920×1080 screen is split into the RandR monitors (0, 0, 960, 1080) and (1200, 0, 720, 600)
+- **WHEN** the pointer is moved to (1150, 300), in the gap between them
+- **THEN** the pointer SHALL be at (1200, 300), the nearest point on the second monitor
 
 Verified in the X11 acceptance lane, with the monitors defined by `xrandr --setmonitor` under Xvfb.
+
+#### Scenario: A gap right of an X11 monitor
+
+- **GIVEN** the same X11 session
+- **WHEN** the pointer is moved to (1000, 300), just right of the first monitor, which ends at x 960
+- **THEN** the pointer SHALL be at (959, 300), on the first monitor's last column
+
+Verified in the X11 acceptance lane, where Xvfb would leave the pointer in the gap at x 960.
 
 ### Requirement: A path move stays on the monitors
 
@@ -70,7 +86,7 @@ Verified by the pointer engine's unit tests.
 
 - **GIVEN** the mock desktop and the pointer at (−1000, 2900) on the left monitor
 - **WHEN** the pointer moves along a path to (5000, 1000) on the right monitor, a line that crosses the gap below the centre monitor
-- **THEN** every position SHALL lie on a monitor, the path SHALL pass (0, 2160), the corner of the edge the left and centre monitors share, no step SHALL be longer than the path's own steps, and the last position SHALL be (5000, 1000)
+- **THEN** every position SHALL lie on a monitor, the path SHALL pass (0, 2159), the last pixel of the edge the left and centre monitors share, no step SHALL be longer than the path's own steps, and the last position SHALL be (5000, 1000)
 
 Verified by the pointer engine's unit tests over the recorded positions.
 
@@ -98,6 +114,6 @@ Every pointer action SHALL keep its targets on the monitors the platform reports
 
 - **GIVEN** a runtime on the mock desktop
 - **WHEN** the mock monitors are replaced by a single monitor (0, 0, 800, 600), and the pointer is then moved to (1000, 1000)
-- **THEN** the pointer SHALL be at (800, 600)
+- **THEN** the pointer SHALL be at (799, 599), the monitor's bottom-right pixel
 
 Verified by a runtime test through the mock platform's monitor hook.
