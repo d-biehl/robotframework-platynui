@@ -128,14 +128,14 @@ When PlatynUI chooses the platform backend, the active UI tree providers or the 
 
 PlatynUI SHALL record the following fallbacks, in which an action proceeds differently from what was asked, and every fallback record it adds or changes, as stated:
 
-- A pointer target outside the desktop, moved to the nearest edge, SHALL be reported as a warning.
+- A pointer target on no monitor, moved to the nearest point on one, SHALL be reported as a warning.
 - Keys that could not be released after a keyboard error SHALL be reported as an error.
 - A window that did not become the foreground window after activation SHALL be recorded at debug level.
 - A failed automatic activation before an action SHALL be recorded at debug level, with the element and the reason, and the action SHALL proceed.
 
 #### Scenario: A clamped pointer target is reported
 
-- **GIVEN** a pointer target outside the desktop bounds
+- **GIVEN** a pointer target on no monitor
 - **WHEN** the pointer moves there
 - **THEN** a warning SHALL give the requested and the actual coordinates
 

@@ -36,7 +36,7 @@ Unit-tested over the output data.
 
 ### Requirement: A pointer move lands at the requested desktop point
 
-A pointer move to a desktop point SHALL put the pointer at that point in the compositor's logical layout, on every output and with every input backend the Wayland backend selects. A target outside the desktop bounds SHALL be clamped to them, as on every other platform.
+A pointer move to a desktop point SHALL put the pointer at that point in the compositor's logical layout, on every output and with every input backend the Wayland backend selects. A target on no monitor SHALL move to the nearest pixel of a monitor, as on every other platform (see `pointer-motion`).
 
 #### Scenario: The virtual pointer on a scaled two-output layout
 
