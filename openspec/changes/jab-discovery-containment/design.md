@@ -69,6 +69,13 @@ Line numbers are those of commit `1cf0020`, where `snapshot-validity` has landed
 - **No record of the cause.** The live tests install no tracing subscriber (`crates/provider-java/tests/live_fixture.rs:58-60`), so no record of those runs shows why.
 - *Inferred:* the cause is a bridge call stuck on a starting or wedged JVM, a window call or a rendezvous dispatch, combined with the `break`.
 - **A second possible cause.** The overlapping binary also wedges a bridge-enabled JVM for 40 s (`crates/java-agent/tests/live_fixture.rs:715-719`), longer than the JAB test's 20 s discovery deadline. This change does not address that (non-goal). The spike (decision 1) tells the two apart.
+- **A healthy fixture past the deadline (observed 2026-12-02 on the Windows VM, line numbers of `07d49bbf`).** The verification of `element-visible-bounds` ran the Swing bridge suites (agent off) several times:
+  - **The failure.** `tests/acceptance/swing/hygiene.robot` failed now and then: in both full Swing runs of that day, and in 1 of 2 runs of the Dedup, Hygiene and Interaction suites without the native log. One of its ten walks (walk 4, 6 or 9) found no node at all.
+  - **The timing.** In the run whose `output.xml` was kept, both queries of the failing walk came back empty after just over 2 s each. The earlier walks had taken 15 to 25 s. `output.xml` held no WARN or ERROR message.
+  - *Inferred:* each query hit one call that ran into the 2 s deadline (`DEFAULT_CALL_TIMEOUT_MS`, `crates/provider-java-jab/src/provider.rs:33`), most likely `getAccessibleContextInfo` on the window. `info_opt` turns that failure into a missing value at trace level (`node.rs:301-309`). The window then has no name, `Window[@Name=…]` matches nothing, and the walk is empty.
+  - **Why nothing warned.** Two timeouts stay below the degraded threshold of 3 (`pump.rs:28`).
+  - **Nothing points to a wedged JVM.** The walks before took their usual time, and the suite teardown ended the fixture right after the failure. Hygiene runs ten full walks of 668 nodes against Java 8, with deliberate handle churn, so an answer slower than 2 s once in a while is plausible.
+  - **A related symptom.** In the two full runs, the suite setup of `interaction.robot` did not find its fixture's JAB window within 20 s. That fits a call stuck on a starting JVM, but no record shows it.
 
 **The bridge itself (external, unverified in the repository).**
 
@@ -365,7 +372,7 @@ The gate becomes a pure function over the class, the pid, the exclusions, the se
 
 - **[A long stall still hides every Java window served through the bridge]** → It is bounded to one deadline per pass, reported once, and recovered once the bridge answers. A restartable bridge process is the only way past it.
 - **[With fan-out the stuck JVM cannot be named from a window call]** → The report then names the window being asked about as such, never a healthy JVM as the one that does not answer. A vm-targeted call or a re-probe names the stuck JVM once it identifies it, moving the open episode without a second warning (decision 8).
-- **[A healthy lane run could meet a JVM busy past the deadline at start-up and now warn]** → The warning then says something true: that JVM's windows were missing for that time. Task 9.2 checks the Robot suites for JAB warnings. If a healthy fixture triggers it, the per-call deadline has to be revisited, not the report.
+- **[A healthy lane run could meet a JVM busy past the deadline at start-up and now warn]** → The warning then says something true: that JVM's windows were missing for that time. Task 9.2 checks the Robot suites for JAB warnings. If a healthy fixture triggers it, the per-call deadline has to be revisited, not the report. This has been seen once already, mid-run rather than at start-up: Hygiene's empty walk (*Evidence of the symptom*).
 - **[The 250 ms bound for a slow "not a Java window"]** → A busy machine could make a healthy "no" slower. The window is then set aside instead of reported, and its re-probe reports it once it answers promptly. The spike checks the bound against real answer times.
 - **[The class prefix becomes load-bearing]** → The Java 21 live check. The classifier is shared, so a rename would show everywhere at once. No known exception exists (decision 7).
 - **[A held window is served by no provider for the length of a stall]** → That is the honest state, and the report names the cause. Releasing it to UI Automation would show an empty shell (decision 6).
