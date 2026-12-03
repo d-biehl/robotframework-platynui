@@ -44,6 +44,8 @@ mod map;
 #[cfg(windows)]
 mod node;
 #[cfg(windows)]
+mod popups;
+#[cfg(windows)]
 mod provider;
 #[cfg(windows)]
 mod pump;

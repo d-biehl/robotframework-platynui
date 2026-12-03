@@ -26,7 +26,7 @@ use super::element::{
 };
 use super::session::AgentSession;
 use platynui_core::platform::{WindowId, WindowManager};
-use platynui_core::types::{Point, Size};
+use platynui_core::types::{Point, Rect, Size};
 use platynui_core::ui::attribute_names::{
     activation_target, application, closeable, common, element as element_attrs, expandable, focusable, maximizable,
     minimizable, movable, resizable, selectable, selection_provider, stateful_value, text_content, text_editable,
@@ -35,7 +35,8 @@ use platynui_core::ui::attribute_names::{
 use platynui_core::ui::{
     ActivatableAction, CloseableAction, FocusableAction, MaximizableAction, MinimizableAction, MovableAction,
     Namespace, PatternError, PatternName, ResizableAction, ResponsiveAction, RestorableAction, RuntimeId, UiAttribute,
-    UiNode, UiPattern, UiValue, pattern_names, supported_patterns_value,
+    UiNode, UiPattern, UiValue, fallback_activation_point, is_in_view, pattern_names, supported_patterns_value,
+    visible_part,
 };
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -259,6 +260,14 @@ impl UiNode for AgentNode {
         self.current().accessible_description.filter(|text| !text.is_empty())
     }
 
+    /// A window node (`java.awt.Window`) is a window of its own: a frame, a
+    /// dialog or Swing's heavyweight popup (spec `element-visible-area`). The
+    /// agent lists lightweight popups inside the window's layered pane, where
+    /// they lie, so nothing else needs to be one.
+    fn is_own_window(&self) -> bool {
+        matches!(self.current().kind, Kind::Window)
+    }
+
     fn parent(&self) -> Option<Weak<dyn UiNode>> {
         self.parent
             .lock()
@@ -338,14 +347,21 @@ impl UiNode for AgentNode {
         // cannot act on a rectangle that does not exist.
         if let Some(rect) = element.rect() {
             attrs.push(literal(Namespace::Control, element_attrs::BOUNDS, UiValue::Rect(rect)));
-            // Where pointer input aims, published next to the bounds exactly as the
-            // JAB backend does, so a consumer never has to know which backend served
-            // a node in order to click it.
-            attrs.push(literal(Namespace::Control, activation_target::ACTIVATION_POINT, UiValue::Point(rect.center())));
+            // The visible part and what follows from it depend on the ancestors'
+            // geometry, not on this snapshot, so they are computed when read
+            // (spec `element-visible-area`). `ActivationPoint` is where pointer
+            // input aims, published next to the bounds exactly as the JAB backend
+            // does, so a consumer never has to know which backend served a node in
+            // order to click it.
+            let owner = self.self_weak.get().cloned();
+            for kind in [VisiblePart::Bounds, VisiblePart::ActivationPoint, VisiblePart::InView] {
+                attrs.push(Arc::new(VisiblePartAttr { owner: owner.clone(), rect, showing: element.showing, kind }));
+            }
+        } else {
+            attrs.push(literal(Namespace::Control, element_attrs::IS_IN_VIEW, UiValue::from(element.showing)));
         }
         attrs.push(literal(Namespace::Control, element_attrs::IS_ENABLED, UiValue::from(element.enabled)));
         attrs.push(literal(Namespace::Control, element_attrs::IS_VISIBLE, UiValue::from(element.visible)));
-        attrs.push(literal(Namespace::Control, element_attrs::IS_IN_VIEW, UiValue::from(element.showing)));
         attrs.push(literal(Namespace::Control, focusable::IS_FOCUSED, UiValue::from(element.focused)));
 
         let states = element.state_flags();
@@ -501,6 +517,58 @@ impl UiAttribute for Literal {
 
     fn value(&self) -> UiValue {
         self.value.clone()
+    }
+}
+
+/// Which value of the visible part a [`VisiblePartAttr`] reports.
+#[derive(Clone, Copy)]
+enum VisiblePart {
+    Bounds,
+    ActivationPoint,
+    InView,
+}
+
+/// `VisibleBounds`, `ActivationPoint` or `IsInView` of a node with bounds, from
+/// the shared computation over its ancestors (spec `element-visible-area`). For
+/// a table cell or row the agent already reports the part its table shows, so
+/// clipping it again changes nothing.
+struct VisiblePartAttr {
+    owner: Option<Weak<dyn UiNode>>,
+    rect: Rect,
+    showing: bool,
+    kind: VisiblePart,
+}
+
+impl VisiblePartAttr {
+    fn visible(&self, node: Option<&Arc<dyn UiNode>>) -> Rect {
+        node.map_or(self.rect, |node| visible_part(node.as_ref(), self.rect))
+    }
+}
+
+impl UiAttribute for VisiblePartAttr {
+    fn namespace(&self) -> Namespace {
+        Namespace::Control
+    }
+
+    fn name(&self) -> &str {
+        match self.kind {
+            VisiblePart::Bounds => element_attrs::VISIBLE_BOUNDS,
+            VisiblePart::ActivationPoint => activation_target::ACTIVATION_POINT,
+            VisiblePart::InView => element_attrs::IS_IN_VIEW,
+        }
+    }
+
+    fn value(&self) -> UiValue {
+        let node = self.owner.as_ref().and_then(Weak::upgrade);
+        match self.kind {
+            VisiblePart::Bounds => UiValue::Rect(self.visible(node.as_ref())),
+            VisiblePart::ActivationPoint => {
+                UiValue::Point(fallback_activation_point(self.rect, self.visible(node.as_ref())))
+            }
+            VisiblePart::InView => {
+                UiValue::from(node.and_then(|node| is_in_view(node.as_ref())).unwrap_or(self.showing))
+            }
+        }
     }
 }
 

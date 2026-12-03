@@ -26,7 +26,8 @@ use platynui_core::ui::attribute_names::{
 use platynui_core::ui::{
     ActivatableAction, CloseableAction, FocusableAction, MaximizableAction, MinimizableAction, MovableAction,
     Namespace, PatternError, PatternName, ResizableAction, ResponsiveAction, RestorableAction, RuntimeId, UiAttribute,
-    UiNode, UiPattern, UiValue, pattern_names, supported_patterns_value,
+    UiNode, UiPattern, UiValue, fallback_activation_point, is_in_view, pattern_names, supported_patterns_value,
+    visible_part,
 };
 use platynui_process::{ProcessAttribute, ProcessIdentity};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -279,6 +280,51 @@ impl JabNode {
         self.index_path.is_empty()
     }
 
+    /// `Bounds`, `VisibleBounds`, `ActivationPoint` and `IsInView`. A node with
+    /// bounds reports what can be seen of them, and whether it is in view,
+    /// through the shared computation (spec `element-visible-area`); a node
+    /// without bounds, such as a table cell, keeps JAB's `showing`. Descendants
+    /// expose bounds only when JAB reports a real rect (the hidden-element
+    /// sentinel maps to "no Bounds"); top-level windows always expose bounds,
+    /// sourced from the window manager (see `bounds_rect`).
+    fn push_geometry_attrs(&self, attrs: &mut Vec<Arc<dyn UiAttribute>>, info: &ContextInfo, lazy: &Arc<LazyAttrs>) {
+        if info.bounds.is_some() || self.is_top_level() {
+            for kind in [BoundsKind::Bounds, BoundsKind::VisibleBounds, BoundsKind::ActivationPoint, BoundsKind::InView]
+            {
+                attrs.push(Arc::new(BoundsAttr { lazy: Arc::clone(lazy), kind }));
+            }
+        } else {
+            attrs.push(static_attr(Namespace::Control, element::IS_IN_VIEW, UiValue::from(info.states.showing)));
+        }
+    }
+
+    /// Whether the node lies outside its parent's bounds and inside a popup
+    /// window of its process that does not contain the parent.
+    fn lies_in_popup_beside_parent(&self) -> bool {
+        let Some(window_manager) = &self.window_manager else {
+            return false;
+        };
+        let Some(bounds) = self.info_opt().and_then(|info| info.bounds).map(|bounds| self.calibration.apply(bounds))
+        else {
+            return false;
+        };
+        let Some(parent) = self.parent().and_then(|parent| parent.upgrade()) else {
+            return false;
+        };
+        let parent_bounds = match parent.attribute(Namespace::Control, element::BOUNDS).map(|attr| attr.value()) {
+            Some(UiValue::Rect(parent_bounds)) if !parent_bounds.is_empty() => parent_bounds,
+            _ => return false,
+        };
+        if bounds.is_empty() || crate::popups::rect_contains(parent_bounds, bounds) {
+            return false;
+        }
+        process_id_of(self.hwnd).is_some_and(|pid| {
+            crate::popups::popup_rects(window_manager.as_ref(), pid).into_iter().any(|popup| {
+                crate::popups::rect_contains(popup, bounds) && !crate::popups::rect_contains(popup, parent_bounds)
+            })
+        })
+    }
+
     /// Keeps `parent` alive for as long as this node lives, so that `parent()`,
     /// whose stored ref is only a `Weak`, stays walkable. Chained from the
     /// deepest node up, it roots the whole ancestor chain in the leaf.
@@ -375,6 +421,17 @@ impl UiNode for JabNode {
         self.parent.lock().ok()?.clone()
     }
 
+    /// A window of its own (spec `element-visible-area`): a top-level window; a
+    /// node Java reports with the role `popup menu`, which is how the bridge
+    /// lists a combo box's popup below the combo box, outside it; or a node
+    /// outside its parent inside a popup window the window manager lists for
+    /// the process.
+    fn is_own_window(&self) -> bool {
+        self.is_top_level()
+            || self.info_opt().is_some_and(|info| info.role_en_us == "popup menu")
+            || self.lies_in_popup_beside_parent()
+    }
+
     fn has_children(&self) -> bool {
         self.info_opt().is_some_and(|info| info.children_count > 0)
     }
@@ -435,7 +492,6 @@ impl UiNode for JabNode {
             static_attr(ns, common::TECHNOLOGY, UiValue::from(TECHNOLOGY)),
             static_attr(ns, element::IS_ENABLED, UiValue::from(states.enabled)),
             static_attr(ns, element::IS_VISIBLE, UiValue::from(states.visible && states.showing)),
-            static_attr(ns, element::IS_IN_VIEW, UiValue::from(states.showing)),
             static_attr(ns, focusable::IS_FOCUSED, UiValue::from(states.focused)),
             static_attr(ns, common::SUPPORTED_PATTERNS, supported_patterns_value(&self.supported_patterns_for(&info))),
         ];
@@ -443,13 +499,7 @@ impl UiNode for JabNode {
         // scans this listing, so it and the accessor agree by construction.
         attrs.extend(description_attr(&info));
 
-        // Descendants expose bounds only when JAB reports a real rect (the
-        // hidden-element sentinel maps to "no Bounds"); top-level windows always
-        // expose bounds — sourced from the window manager (see `bounds_rect`).
-        if info.bounds.is_some() || self.is_top_level() {
-            attrs.push(Arc::new(BoundsAttr { lazy: Arc::clone(&lazy), kind: BoundsKind::Bounds }));
-            attrs.push(Arc::new(BoundsAttr { lazy: Arc::clone(&lazy), kind: BoundsKind::ActivationPoint }));
-        }
+        self.push_geometry_attrs(&mut attrs, &info, &lazy);
 
         if info.has_interface(ffi::INTERFACE_TEXT) {
             attrs.push(Arc::new(TextAttr { lazy: Arc::clone(&lazy) }));
@@ -1045,7 +1095,9 @@ impl LazyAttrs {
 #[derive(Clone, Copy)]
 enum BoundsKind {
     Bounds,
+    VisibleBounds,
     ActivationPoint,
+    InView,
 }
 
 struct BoundsAttr {
@@ -1061,17 +1113,32 @@ impl UiAttribute for BoundsAttr {
     fn name(&self) -> &str {
         match self.kind {
             BoundsKind::Bounds => element::BOUNDS,
+            BoundsKind::VisibleBounds => element::VISIBLE_BOUNDS,
             BoundsKind::ActivationPoint => activation_target::ACTIVATION_POINT,
+            BoundsKind::InView => element::IS_IN_VIEW,
         }
     }
 
+    /// `Bounds`, and what follows from the part of them that can be seen: the
+    /// shared computation over the node's ancestors (spec `element-visible-area`).
+    /// JAB has no clickable point of its own, so `ActivationPoint` is the
+    /// centre of the visible part.
     fn value(&self) -> UiValue {
         let Some(rect) = self.lazy.bounds_rect() else {
-            return UiValue::Null;
+            return match self.kind {
+                BoundsKind::InView => UiValue::from(self.lazy.info.states.showing),
+                _ => UiValue::Null,
+            };
         };
+        let node = self.lazy.owner.as_ref().and_then(Weak::upgrade);
+        let visible = || node.as_ref().map_or(rect, |node| visible_part(node.as_ref(), rect));
         match self.kind {
             BoundsKind::Bounds => UiValue::from(rect),
-            BoundsKind::ActivationPoint => UiValue::from(rect.center()),
+            BoundsKind::VisibleBounds => UiValue::from(visible()),
+            BoundsKind::ActivationPoint => UiValue::from(fallback_activation_point(rect, visible())),
+            BoundsKind::InView => UiValue::from(
+                node.as_ref().and_then(|node| is_in_view(node.as_ref())).unwrap_or(self.lazy.info.states.showing),
+            ),
         }
     }
 }
