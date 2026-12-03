@@ -83,6 +83,8 @@ A Row Below The Fold Is In The Tree But Not On Screen
     # `name=value` iteration, and escaping the `=` inside an XPath only hides that from the parser.
     ${row_bounds}=    BM.Query    (.//*[@Name="main-table"])[1]/*[91][@Bounds]    only_first=${True}
     Should Be Equal    ${row_bounds}    ${None}    msg=an off-view row must report no bounds
+    ${row_visible}=    BM.Query    (.//*[@Name="main-table"])[1]/*[91][@VisibleBounds]    only_first=${True}
+    Should Be Equal    ${row_visible}    ${None}    msg=an off-view row has no visible part to report
     ${row_point}=    BM.Query    (.//*[@Name="main-table"])[1]/*[91][@ActivationPoint]    only_first=${True}
     Should Be Equal    ${row_point}    ${None}    msg=and therefore nothing to aim pointer input at
     ${cell_bounds}=    BM.Query    (.//*[@Name="main-table"])[1]/*[91]/*[1][@Bounds]    only_first=${True}
