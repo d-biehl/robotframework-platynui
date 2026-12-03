@@ -68,6 +68,16 @@ The egui test app could not be measured this way: its window leaves the AT-SPI t
 
 The WinForms menu shows that UIA's own `IsOffscreen` cannot stand in for the geometry, and that a toolkit can list a popup's entries below the widget that opened it without any node of the popup between. Of the menus measured, only WinForms' `ToolStrip` family does this; the rules below are written for the platform (window handles, popup windows), not for WinForms, and leave the others unchanged.
 
+**Measured** (2026-12-01/02, Windows VM, Swing test app, RobotCode sessions with the Java agent switched off and on): where an open popup's entries hang.
+
+| Popup | Java agent | Access Bridge |
+|---|---|---|
+| menu, lightweight (drawn inside the frame) | the popup in the frame's `LayeredPane` | the popup in the frame's `LayeredPane` |
+| combo box list, lightweight | the popup (`BasicComboPopup`) in the frame's `LayeredPane` | the popup (role `popup menu`) below the combo box, outside it; no window handle, no relation |
+| combo box list, heavyweight (reaching past the frame) | a top-level window `Popup$HeavyWeightWindow` below the application | the popup still below the combo box, and a top-level window of the process with the same rectangle and its own window handle |
+
+The agent also lists a menu's entries a second time, as accessible children of the `JMenu`, with bounds computed from the menu's origin instead of the popup's (`SwingTree.childrenOf`, the bounds at `SwingTree.java:674`).
+
 **Measured** (2026-12-01, X11 and the Windows VM, with RobotCode sessions): nodes without geometry — no Component interface on AT-SPI, an empty `BoundingRectangle` on UIA — that hold descendants with geometry.
 
 | Test app | such nodes | where |
@@ -129,7 +139,10 @@ A popup window here is a visible top-level window of the process with the `WS_PO
 
 UIA's `IsVisible` (not offscreen and a non-empty rectangle) stays, with one exception the WinForms menu needs: a node that UIA reports as offscreen but that lies entirely inside such a popup window counts as visible. Without it, the second and later entries of an open WinForms menu would be neither visible nor in view on either path, although their `VisibleBounds` are right (Context). The popup list of signal 2 serves this check as well, and it is read only for nodes reported offscreen.
 
-**Java** answers from its own platform knowledge; which property that is gets measured on the Windows VM before its implementation (Open Questions). Until a provider answers, `is_own_window()` is `false` there, which is right for every node that already hangs directly below its application.
+**Java**, measured (see Context):
+
+- The agent hangs every popup where Swing puts it: inside the frame's layered pane, or as a top-level window. Its window nodes (`java.awt.Window`) are windows of their own; nothing else is needed.
+- The Access Bridge lists a combo box's popup below the combo box. A node is a window of its own there when it is a top-level window, when Java reports the role `popup menu` for it (the only sign of a lightweight popup the bridge gives), or when it lies outside its parent inside a popup window of its process, as for UIA. The bridge takes that list from the platform's window manager (`WindowManager::popups`, which the Windows window manager now implements with the rule of the UIA provider), read at most once per query and process, as AT-SPI reads the X11 and compositor lists. The UIA provider keeps its own list until `gate-uia-window-patterns` hands it the window manager.
 
 Alternatives rejected:
 
@@ -200,6 +213,12 @@ Alternatives rejected:
 - **A `Tree` below another `Tree`** as the sign of a node: needs the parent's control type when the namespace is decided, which a node built by the hit-test does not have yet without another call.
 - **The legacy MSAA role** of the node: WinForms reports `ROLE_SYSTEM_OUTLINE` (35), the tree's role, for its nodes as well.
 
+### D11: The agent lists a menu's entries once
+
+A `JMenu` has no child components, so the agent grafts its accessible children, which are the very `JMenuItem` components that the open popup already shows in the layered pane; their bounds are computed from the menu's origin and are wrong. The agent no longer grafts an accessible child that is itself a component shown in another container: while the menu is open, its entries appear in the popup only. While it is closed they are shown nowhere and stay grafted below the menu, so a walk still finds them (as through the Access Bridge, and as the live fixture test `live_agent_serves_table_cells_the_bridge_cannot` expects), now without bounds: a grafted child that is a component takes its place on screen from that component, and has none while it is not shown. Accessible children that are not components (list entries, table cells) are grafted as before.
+
+Alternatives rejected: correcting only the duplicate's bounds — an open menu's entry would still match twice; dropping closed menus' entries — the tree would lose them, unlike the bridge's.
+
 ### D10: A node without geometry does not place its descendants
 
 AccessKit gives egui's panels and menus no geometry, and it hangs an open menu below the button that opened it, while the entries lie outside that button (Context). A node without bounds says nothing about where its descendants are; so its descendants are judged against the nearest ancestor that is a window of its own — the top-level window, or the desktop when there is none — not against the ancestors between. A node with empty bounds counts the same, unless it is hidden. The walk keeps, next to the area and the desktop's, the area of the nearest window of its own.
@@ -225,7 +244,7 @@ Risk: a geometry-less group inside a scroll viewport would let its children esca
 - [Occlusion is not detected] → A point in `VisibleBounds` can still lie under a window, a popup or an overlay such as the tab bar's own scroll buttons. Documented; a hit-test check can add it later.
 - [Content that overflows an ancestor without being clipped] (web `overflow: visible`, Qt Quick `clip: false`) → Such content gets a `VisibleBounds` smaller than what is shown, so a click into the overflowing part fails with a clear message instead of landing. Clicking by absolute coordinates remains possible.
 - [A test that relied on clicking an invisible point] now fails → Intended. The message says why, and absolute coordinates are the explicit way around it.
-- [UIA's native clickable point outside our computed `VisibleBounds`] (our ancestor walk clips more than the screen does) → The click would fail although UIA vouches for the point. Watch for it on the Windows VM. If it occurs, trust the native point and skip the check for it.
+- [UIA's native clickable point outside our computed `VisibleBounds`] → The click fails although UIA vouches for the point. Measured 2026-12-02 on the Windows VM: Qt's `GetClickablePoint` for `in-view-tab-01`, cut by 12 px at the left edge of its tab bar (bounds x 308–410, visible part 320–410), is (359, 1021), the centre of the whole tab, which still lies in the visible part. Qt derives the point from the full rectangle, so a tab cut by more than half would get a native point outside its visible part and refuse a click without coordinates; the message says why, and a click with an offset into the visible part works. Not changed here.
 - [Cost of the ancestor walk] → Shared per query (D4). Direct reads outside a query walk the ancestors each time; a single `Get Attribute Value` is dominated by the query that finds the element (#11 measured 2 %).
 - [A node whose parent is no longer held] → The walk ends at the last reachable ancestor and may clip too little. All providers keep their parents; hit-test nodes on AT-SPI hold them explicitly.
 - [Substituted top-level geometry on generic Wayland] → Where the window manager cannot place a window, toolkit geometry is window-relative and the desktop clip works on the wrong coordinates (#11 Risks). Unchanged by this change; usually harmless because window-relative coordinates start at 0,0.
@@ -240,4 +259,4 @@ Risk: a geometry-less group inside a scroll viewport would let its children esca
 
 ## Open Questions
 
-- Which property tells a Java (Access Bridge, agent) node that it is a window of its own? Candidate for the Java agent: a component that is a `java.awt.Window`. Measured on the Windows VM in task 8.1, before the implementation; the approach (D2) does not depend on the answer. (UIA: answered in D2.)
+- None: UIA and Java are answered in D2, from measurements.

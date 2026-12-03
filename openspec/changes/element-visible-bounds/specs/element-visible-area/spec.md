@@ -271,6 +271,42 @@ The Windows UIA provider SHALL report a node as a window of its own when UI Auto
 - **THEN** it SHALL be empty
 - **NOTE:** Verifiable only against the Windows UIA provider.
 
+### Requirement: The Java providers recognize windows of their own
+
+The Java agent SHALL report a node as a window of its own when it stands for a `java.awt.Window`. The Access Bridge provider SHALL report a node as a window of its own when it is a top-level window, when Java reports the role `popup menu` for it, or when it lies outside its parent's bounds inside a popup window that the platform's window manager lists for its process and that does not contain its parent's bounds.
+
+#### Scenario: The entries of a lightweight combo box list are in view through the Access Bridge
+
+- **GIVEN** the Swing test app served by the Access Bridge, with its combo box `stage2-combo` open inside the window
+- **WHEN** the `IsInView` and `VisibleBounds` of the entry `Beta` are read
+- **THEN** `IsInView` SHALL be `true` and `VisibleBounds` SHALL equal the entry's `Bounds`
+- **NOTE:** Verifiable only against the Access Bridge provider on Windows.
+
+#### Scenario: The entries of a combo box list reaching past the window are in view through the Access Bridge
+
+- **GIVEN** the Swing test app served by the Access Bridge, its window shrunk so that the open list of `stage2-combo` reaches below it
+- **WHEN** the `VisibleBounds` of the entry `Beta` is read
+- **THEN** it SHALL equal the entry's `Bounds`
+- **NOTE:** Verifiable only against the Access Bridge provider on Windows.
+
+### Requirement: The Java agent lists each menu entry once
+
+The Java agent SHALL list each entry of an open menu once, at its place in the popup, and SHALL report the entries of a closed menu without bounds.
+
+#### Scenario: The agent lists an entry of an open menu once, in view
+
+- **GIVEN** the Swing test app served by the Java agent, with its menu `menu-help` open
+- **WHEN** the entries named `menu-help-about` are queried
+- **THEN** exactly one SHALL match, it SHALL be in view, and its `VisibleBounds` SHALL equal its `Bounds`
+- **NOTE:** Verifiable only against the Java agent.
+
+#### Scenario: An entry of a closed menu has no place on screen
+
+- **GIVEN** a Swing menu that is closed
+- **WHEN** its entries are listed by the agent
+- **THEN** each SHALL be listed below the menu and SHALL report no `Bounds`
+- **NOTE:** Covered by a JUnit test of the agent's tree, which needs no display.
+
 ### Requirement: The Windows UIA provider reports visibility from IsOffscreen
 
 The Windows UIA provider SHALL report `IsVisible` from UI Automation's `IsOffscreen`, not from the rectangle: an element with an empty rectangle that is not offscreen is visible. It SHALL report `IsVisible` as `true` for a node with a non-empty rectangle that lies entirely inside a visible top-level popup window of its process, even when UI Automation reports the node as offscreen.

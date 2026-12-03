@@ -59,16 +59,22 @@
 
 ## 8. Java providers
 
-- [ ] 8.1 On the Windows VM, measure how the Java agent and the Access Bridge expose an open Swing menu and a combo box's popup list (ancestor chain, bounds, whether the node is a `java.awt.Window` or a top-level object), and record the property in design.md. Verify: the design names the property with the measurement.
-- [ ] 8.2 Add a test to the Swing acceptance suites: a row of the fixture's scrolling table that lies below the viewport reports `IsInView = false` and an empty or absent `VisibleBounds`, through the Java agent and through the Access Bridge. Verify: it fails for the bridge before 8.3.
-- [ ] 8.3 Implement `is_own_window()` from the property of 8.1, `VisibleBounds`, the derived `IsInView` and the `ActivationPoint` fallback in `platynui-provider-java-jab` and in the agent backend of `platynui-provider-java`; the agent's clipped table cells keep their values. Verify: `just test-crate platynui-provider-java-jab` and `just test-crate platynui-provider-java` pass.
-- [ ] 8.4 Update the Java rows of `dev-docs/architecture.md` §10 and the off-view note in `dev-docs/platform-windows.md`. Verify: the note explains how the agent's clipped `Bounds` and `VisibleBounds` relate.
+- [x] 8.1 On the Windows VM, measure how the Java agent and the Access Bridge expose an open Swing menu and a combo box's popup list (ancestor chain, bounds, whether the node is a `java.awt.Window` or a top-level object), and record the property in design.md. Verify: the design names the property with the measurement.
+- [x] 8.2 Write the tests first. A JUnit test in `java/agent` that a `JMenu` does not graft its menu items as accessible children. A bridge suite `tests/acceptance/swing/visible_area.robot`: the entries of the open combo box are in view and visible in full, with the list inside the window and, after shrinking the window, reaching past it. An agent suite `tests/acceptance/swing/agent_visible_area.robot`: an entry of the open Help menu matches once, is in view and visible in full; the combo box's entries are in view; and in `agent_table.robot` a table row scrolled below the viewport has no `VisibleBounds` either. (The bridge has no row test: it reports no bounds for any table cell.) Verify: on the Windows VM they fail before 8.3 for the expected reason.
+- [x] 8.3 Implement: `WindowManager::popups` in `platynui-platform-windows` (visible top-level `WS_POPUP` windows without a caption, per process); in `platynui-provider-java-jab` `is_own_window()` from the three signals of design D2 with the popup list read once per query and process, `VisibleBounds`, the derived `IsInView` and the `ActivationPoint` fallback; in the agent backend of `platynui-provider-java` `is_own_window()` for window nodes and the same values; in `java/agent` the menu entries listed once (design D11). Verify: `just clippy-windows` is clean, `just test-java-agent` passes, and after `just install-provider-java` the Swing suites pass on the Windows VM.
+- [x] 8.4 Update the Java rows of `dev-docs/architecture.md` §10, the off-view note in `dev-docs/platform-windows.md`, the agent's tree description, and note in `gate-uia-window-patterns` that the UIA provider can take its popup list from the window manager once it has one. Verify: the note explains how the agent's clipped `Bounds` and `VisibleBounds` relate.
 
 ## 9. Verification
 
-- [ ] 9.1 Run `just check`, `just test`, `just test-python`, `just test-baremetal` and `openspec validate element-visible-bounds --strict`. Verify: all clean.
-- [ ] 9.2 Run the Qt, GTK 3, GTK 4 and egui acceptance suites (all of them) on the X11 and compositor lanes (`just headless=true test-acceptance-x11 --suite '*.Qt.*'`, the same for `*.Gtk3.*`, `*.Gtk4.*` and `test-acceptance-compositor`, plus the egui hit-test and Inspector picker suites). Verify: all pass.
-- [ ] 9.3 On the Windows VM, run the Qt `in_view` suite, the WinForms suites, the Swing suites and all egui suites, and compare `ActivationPoint` with `VisibleBounds` for a partly visible element (design Risks: native clickable point outside the computed visible part). Verify: suites pass; the comparison is noted in the commit body.
+- [x] 9.1 Run `just check`, `just test`, `just test-python`, `just test-baremetal` and `openspec validate element-visible-bounds --strict`. Verify: all clean.
+- [x] 9.2 Run the Qt, GTK 3, GTK 4 and egui acceptance suites (all of them) on the X11 and compositor lanes (`just headless=true test-acceptance-x11 --suite '*.Qt.*'`, the same for `*.Gtk3.*`, `*.Gtk4.*` and `test-acceptance-compositor`, plus the egui hit-test and Inspector picker suites). Verify: all pass.
+- [x] 9.3 On the Windows VM, run the Qt `in_view` suite, the WinForms suites, the Swing suites and all egui suites, and compare `ActivationPoint` with `VisibleBounds` for a partly visible element (design Risks: native clickable point outside the computed visible part). Verify: suites pass; the comparison is noted in the commit body.
+
+  Outcome (2026-12-02):
+  - **The suites.** All named suites pass on the VM, the Win32 and WPF suites too, with one exception: `swing/hygiene.robot` fails now and then because one of its walks comes back empty, and twice the setup of `swing/interaction.robot` did not find its window.
+  - **Not this change.** Both are bridge suites (agent off), and neither reads an attribute this change adds. Both pass on their own.
+  - **The cause.** The empty walk is a single 2 s JAB call timeout that the backend swallows. It is recorded as evidence in `jab-discovery-containment` (design, *Evidence of the symptom*).
+  - **The comparison.** The `ActivationPoint` comparison is in design Risks.
 
 ## Workflow follow-up
 
