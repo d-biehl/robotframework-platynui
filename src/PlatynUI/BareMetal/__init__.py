@@ -130,7 +130,9 @@ class PointOutsideVisiblePartError(BareMetalError):
 
     The point is checked against the element's ``VisibleBounds``, the part of the element its
     containers and the screen leave visible. A point in the clipped part would land on whatever
-    lies there instead, so the keyword fails before the pointer moves.
+    lies there instead, so the keyword fails before the pointer moves. Content that the application
+    draws past the edge of its container counts as clipped too, although it can be seen; the message
+    says how to act on such a point anyway.
     """
 
     def __init__(self, point: Point, element: str, visible: Rect) -> None:
@@ -141,7 +143,11 @@ class PointOutsideVisiblePartError(BareMetalError):
             if visible.is_empty()
             else f'its visible part is {visible.x:g},{visible.y:g} {visible.width:g}x{visible.height:g}'
         )
-        super().__init__(f'The point ({point.x:g}, {point.y:g}) lies outside the visible part of {element}: {where}.')
+        super().__init__(
+            f'The point ({point.x:g}, {point.y:g}) lies outside the visible part of {element}: {where}. '
+            'If the element is drawn there, past the edge of its container, give the point as screen '
+            'coordinates without the element.'
+        )
 
 
 class UnsharableRootError(BareMetalError):
@@ -816,6 +822,9 @@ class BareMetal(OurDynamicCore):
     bar is visible but not in view; a tab cut off by the edge of its tab bar is in view, and its
     ``@VisibleBounds`` tell which part of it can be seen. An element inside a closed dialog is in
     view neither. Neither attribute notices another window or a popup lying on top of the element.
+    Both also take every container to cut off what lies beyond its edge: content that an application
+    draws past the edge of its container, as a web page can, counts as cut off there, although you
+    can see it.
 
     These few are *standard*: PlatynUI gives them the same name on every platform, so a path that
     filters on ``@Name`` or ``@IsEnabled`` behaves the same on Windows and on Linux. They are not
@@ -2422,8 +2431,10 @@ class BareMetal(OurDynamicCore):
         A point worked out from an element must lie in the part of the element that can be seen
         (``@VisibleBounds``). An offset into a part that is scrolled or clipped away, or an element
         of which nothing can be seen, makes the keyword fail before the pointer moves, instead of
-        acting on whatever lies at that point. To act on such a point deliberately, give absolute
-        screen coordinates without an element.
+        acting on whatever lies at that point. Content that the application draws past the edge of
+        its container counts as clipped away too, although it can be seen
+        (see `Elements and attributes`). To act on such a point deliberately, give absolute screen
+        coordinates without an element.
 
         Args:
             descriptor: Optional element to click — a selector or an element from `Query`.
