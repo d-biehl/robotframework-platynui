@@ -17,17 +17,19 @@
 // Win32 FFI module: nearly every call it makes is `unsafe` by signature.
 #![allow(unsafe_code)]
 
-use platynui_core::platform::{PlatformError, WindowGeometry, WindowId, WindowManager, WindowState, WindowVisualState};
+use platynui_core::platform::{
+    PlatformError, PopupGeometry, WindowGeometry, WindowId, WindowManager, WindowState, WindowVisualState,
+};
 use platynui_core::types::{Point, Rect, Size};
 use platynui_core::ui::{Namespace, UiNode, UiValue};
 use tracing::debug;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumWindows, GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
+    BringWindowToTop, EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
     GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PostMessageW, SW_MAXIMIZE, SW_MINIMIZE,
     SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow,
-    WM_CLOSE, WS_EX_TOPMOST,
+    WM_CLOSE, WS_CAPTION, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::BOOL;
 
@@ -144,6 +146,55 @@ fn find_hwnd_for_pid(pid: u32) -> Result<HWND, PlatformError> {
         operation: "resolve visible window by PID",
         details: Some(format!("no window found for PID {pid}")),
     })
+}
+
+/// Whether a window `style` is a popup's: `WS_POPUP` without a caption. Menus, drop-downs and
+/// tooltips are such windows; dialogs carry a caption, ordinary top-level windows no `WS_POPUP`.
+fn is_popup_style(style: u32) -> bool {
+    style & WS_POPUP.0 != 0 && style & WS_CAPTION.0 != WS_CAPTION.0
+}
+
+/// The rectangles of the visible popup windows of process `pid`, topmost first.
+fn popup_windows(pid: u32) -> Vec<Rect> {
+    struct EnumData {
+        target_pid: u32,
+        popups: Vec<Rect>,
+    }
+
+    unsafe extern "system" fn callback(hwnd: HWND, lparam: LPARAM) -> windows::core::BOOL {
+        // SAFETY: `lparam` carries the `EnumData` handed to `EnumWindows` below.
+        let data = unsafe { &mut *(lparam.0 as *mut EnumData) };
+        let mut win_pid: u32 = 0;
+        // SAFETY: read-only queries on a window handle EnumWindows just returned.
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut win_pid)) };
+        if win_pid != data.target_pid || !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            return BOOL(1);
+        }
+        // Window styles occupy the low 32 bits.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as u32;
+        if is_popup_style(style) {
+            let mut rect = RECT::default();
+            // SAFETY: writes the window rectangle into `rect`.
+            if unsafe { GetWindowRect(hwnd, &raw mut rect) }.is_ok() {
+                let bounds = Rect::new(
+                    f64::from(rect.left),
+                    f64::from(rect.top),
+                    f64::from(rect.right - rect.left),
+                    f64::from(rect.bottom - rect.top),
+                );
+                if !bounds.is_empty() {
+                    data.popups.push(bounds);
+                }
+            }
+        }
+        BOOL(1)
+    }
+
+    let mut data = EnumData { target_pid: pid, popups: Vec::new() };
+    // SAFETY: the callback only writes into `data`, which outlives the call.
+    let _ = unsafe { EnumWindows(Some(callback), LPARAM(&raw mut data as isize)) };
+    data.popups
 }
 
 // ---------------------------------------------------------------------------
@@ -339,6 +390,14 @@ impl WindowManager for Win32WindowManager {
         }
         .map_err(|e| PlatformError::OperationFailed { operation: "SetWindowPos resize", details: Some(e.to_string()) })
     }
+
+    /// The visible top-level windows of `pid` with the `WS_POPUP` style and without a caption,
+    /// topmost first: menus, drop-downs and tooltips, not dialogs. A toolkit's accessibility tree
+    /// may hang such a popup below the widget that opened it, while Windows shows it as a window
+    /// of its own.
+    fn popups(&self, pid: u32) -> Result<Vec<PopupGeometry>, PlatformError> {
+        Ok(popup_windows(pid).into_iter().map(PopupGeometry::from_bounds).collect())
+    }
 }
 
 #[cfg(test)]
@@ -424,6 +483,16 @@ mod tests {
 
     /// Spec (`application-process-attributes`): *A window is never looked up
     /// by process ID 0*, in any form a provider may report it.
+    #[test]
+    fn popups_are_popup_windows_without_a_caption() {
+        use windows::Win32::UI::WindowsAndMessaging::{WS_BORDER, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_SYSMENU};
+        assert!(super::is_popup_style(WS_POPUP.0), "a plain popup, such as a menu");
+        assert!(super::is_popup_style(WS_POPUP.0 | WS_BORDER.0), "a bordered popup, such as a drop-down list");
+        assert!(!super::is_popup_style(WS_POPUP.0 | WS_CAPTION.0 | WS_SYSMENU.0), "a dialog has a caption");
+        assert!(!super::is_popup_style(WS_OVERLAPPEDWINDOW.0), "an ordinary top-level window");
+        assert!(!super::is_popup_style(WS_CHILD.0), "a child window");
+    }
+
     #[test]
     fn process_id_0_counts_as_no_process_id() {
         for zero in [UiValue::Integer(0), UiValue::Number(0.0), UiValue::String("0".into())] {
