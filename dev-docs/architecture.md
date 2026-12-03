@@ -820,10 +820,10 @@ The Java provider serves Swing and AWT on Windows through two backends: the Java
 |---|---|---|
 | common | Name, Id, Description | the accessible name the bridge reports / Swing's `getAccessibleName()` for every element, with a window's title in `native:WindowTitle` and a table cell's model value in `native:TableCell.ModelValue`; none / `Component.getName()` when set with `setName` (cells, rows and other accessibility-only children have none); the accessible description the bridge reports / Swing's `getAccessibleDescription()`, which Swing derives from the tool tip text when nothing else is set |
 | Focusable | focus; IsFocused | requestFocus; state `focused` / `Component.isFocusOwner` |
-| BringIntoViewable | bring into view; IsInView | — / `JComponent.scrollRectToVisible`, for a table cell with the cell's rectangle; `showing` / `Component.isShowing` |
+| BringIntoViewable | bring into view; IsInView | — / `JComponent.scrollRectToVisible`, for a table cell with the cell's rectangle; the shared computation in `platynui-core` |
 | window runtime patterns | the window actions; IsMinimized, IsMaximized | window manager |
-| Element | Bounds; IsVisible; IsEnabled; IsInView | context bounds / component location and size; `visible` and `showing` / `Component.isVisible`; `enabled` / `Component.isEnabled`; `showing` / `Component.isShowing` |
-| ActivationTarget | ActivationPoint | centre of the bounds (the Access Bridge has no clickable-point call) |
+| Element | Bounds; IsVisible; IsEnabled; IsInView, VisibleBounds | context bounds / component location and size; `visible` and `showing` / `Component.isVisible`; `enabled` / `Component.isEnabled`; the shared computation in `platynui-core` over the ancestors, with windows of their own told apart by a top-level window, Java's role `popup menu` or a popup window of the process / a `java.awt.Window`; a node without bounds, such as a bridge table cell, keeps `showing` |
+| ActivationTarget | ActivationPoint | centre of VisibleBounds, or of the bounds when nothing can be seen (the Access Bridge has no clickable-point call) |
 | TextContent | Text | AccessibleText (the Access Bridge reads it in chunks) / the component's text |
 | Editable | IsReadOnly; MaxLength; IsPassword; IsMultiLine | `editable` / `JTextComponent.isEditable`; —; the `password text` role; states `multi line` and `single line` |
 | Toggleable | ToggleState | states `checked` and `indeterminate` of check boxes, radio buttons and toggle buttons |
