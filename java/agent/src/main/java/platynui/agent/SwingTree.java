@@ -119,7 +119,7 @@ final class SwingTree {
         if (spine > 0) {
             return spine;
         }
-        return accessibleChildCount(component);
+        return graftedIndices(component).size();
     }
 
     /**
@@ -137,6 +137,12 @@ final class SwingTree {
      * The flat, row-major cell list is what {@code AccessibleContext.getAccessibleChild(i)} offers
      * and all the Access Bridge ever had; the model underneath has rows, and so do the tables the
      * other providers surface.
+     *
+     * <p>An accessible child that is itself a component shown in another container is not grafted:
+     * it appears through that container, at its true place. A {@code JMenu}'s accessible children are
+     * the {@code JMenuItem}s of its popup menu, which the open popup shows in the window's layered pane;
+     * grafting them below the menu as well listed every entry twice. While the menu is closed its
+     * entries are shown nowhere, so they stay grafted below it, without a place on screen.
      */
     static List<Object> childrenOf(Object element) {
         if (element instanceof VirtualChild) {
@@ -160,7 +166,12 @@ final class SwingTree {
         if (!spine.isEmpty()) {
             return new ArrayList<Object>(spine);
         }
-        return accessibleChildren(component);
+        List<Integer> indices = graftedIndices(component);
+        List<Object> children = new ArrayList<Object>(indices.size());
+        for (int index : indices) {
+            children.add(internIndexed(component, index));
+        }
+        return children;
     }
 
     private static List<Component> visibleComponentChildren(Component component) {
@@ -267,16 +278,42 @@ final class SwingTree {
         }
     }
 
-    private static List<Object> accessibleChildren(Component component) {
+    /**
+     * The accessible child indices of {@code component} that are grafted: all of them, except a
+     * child that is a component shown in another container (see {@link #childrenOf}).
+     */
+    private static List<Integer> graftedIndices(Component component) {
         int count = accessibleChildCount(component);
         if (count == 0) {
             return Collections.emptyList();
         }
-        List<Object> children = new ArrayList<Object>(count);
+        AccessibleContext context = SwingElement.accessibleContextOf(component);
+        List<Integer> indices = new ArrayList<Integer>(count);
         for (int index = 0; index < count; index++) {
-            children.add(internIndexed(component, index));
+            if (!shownElsewhere(context, index, component)) {
+                indices.add(index);
+            }
         }
-        return children;
+        return indices;
+    }
+
+    /** Whether the accessible child {@code index} of {@code owner} is a component shown in another container. */
+    private static boolean shownElsewhere(AccessibleContext context, int index, Component owner) {
+        if (context == null) {
+            return false;
+        }
+        Accessible child;
+        try {
+            child = context.getAccessibleChild(index);
+        } catch (RuntimeException e) {
+            return false;
+        }
+        if (!(child instanceof Component)) {
+            return false;
+        }
+        Component component = (Component) child;
+        Container parent = component.getParent();
+        return parent != null && parent != owner && component.isShowing();
     }
 
     // --------------------------------------------------------------- identity
@@ -331,7 +368,7 @@ final class SwingTree {
             // guarantees the accessible view enumerates them the same way.
             return null;
         }
-        return index < accessibleChildCount(owner) ? internIndexed(owner, index) : null;
+        return graftedIndices(owner).contains(index) ? internIndexed(owner, index) : null;
     }
 
     /** The interned accessibility-only child of {@code owner} at {@code index}. */
@@ -420,6 +457,21 @@ final class SwingTree {
                 return row * ((JTable) target).getColumnCount() + column;
             }
             return -1;
+        }
+
+        /** The accessible object this child stands for, or {@code null} when it is gone. */
+        Accessible accessible() {
+            AccessibleContext parent = SwingElement.accessibleContextOf(owner());
+            int position = index();
+            if (parent == null || position < 0) {
+                return null;
+            }
+            try {
+                return parent.getAccessibleChild(position);
+            } catch (RuntimeException e) {
+                AgentLog.debug("accessible child " + position + " unavailable: " + e);
+                return null;
+            }
         }
 
         /** The JDK's wrapper for this child; a fresh object each time, which is why it is not the id. */
@@ -666,6 +718,13 @@ final class SwingTree {
             if (child.isRow() && owner instanceof JTable) {
                 JTable table = (JTable) owner;
                 return SwingGeometry.boundsWithin(table, visiblePart(table, rowRect(table, child.row())));
+            }
+            Accessible accessible = child.accessible();
+            if (accessible instanceof Component) {
+                // A component placed in another container, such as an entry of a closed menu: its
+                // place on screen is its own, and it has none while it is not shown. Its bounds are
+                // relative to that container, not to the owner.
+                return SwingGeometry.boundsOf((Component) accessible);
             }
             AccessibleContext context = child.accessibleContext();
             if (owner == null || context == null || context.getAccessibleComponent() == null) {

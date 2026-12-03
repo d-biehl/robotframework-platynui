@@ -60,6 +60,11 @@ components end. A `JTable` is the case where that matters most: it has no child 
 accessible projection is a flat, row-major list of cells — so the adapter reads the model instead and
 reports `Table` → row → cell, each row and cell an interned value object with its own identity,
 rectangle and selection state. `SwingTree` builds and interns them, `SwingElement` describes them.
+Accessible children are grafted only where a component has no child components of its own, and
+not when they are themselves components shown in another container: a `JMenu`'s accessible children
+are the `JMenuItem`s of its popup menu, which the open popup shows in the window's layered pane, so
+they appear there once, with their true bounds. A closed menu's entries stay grafted below the menu,
+without bounds, as they are not on screen.
 
 ## Dependencies: none, deliberately
 
