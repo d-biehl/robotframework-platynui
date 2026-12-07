@@ -465,6 +465,47 @@ test-acceptance-x11 *ARGS: build-native
 test-acceptance-x11-bare *ARGS: build-native
     {{ if headless == "true" { "PLATYNUI_BACKEND=headless " } else { "" } }}uv run robotcode --profile real-x11-bare run {{ ARGS }}
 
+# The RHEL 8 lane (profile `real-rhel8`): the manylinux_2_28 wheels from dist/ on
+# Rocky Linux 8.6 with RHEL 8.6's packages, the GTK 2 suites in a headless X11
+# session managed by Mutter. It runs in a container of this machine's architecture
+# (Podman or Docker) with the repository mounted read-only, exactly as CI's
+# acceptance-rhel8 job does (scripts/rhel8-lane.sh); results land in results/.
+# Build the wheels first: `just build-linux-wheels-manylinux_2_28` and
+# `just build-platynui-wheel`. ARGS pass through to `robotcode run`, e.g.
+# `--suite '*.Gtk2.Modal' -X`. Heavy: takes minutes.
+# Run the RHEL 8.6 acceptance lane (manylinux_2_28 wheels, GTK 2) in a container
+[linux]
+test-acceptance-rhel8 *ARGS:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    engine="$(command -v podman || command -v docker || true)"
+    if [ -z "$engine" ]; then
+        echo "test-acceptance-rhel8 needs Podman or Docker on PATH." >&2
+        exit 1
+    fi
+    native="$(find dist -maxdepth 1 -name 'platynui_native-*-manylinux_2_28_*.whl' 2>/dev/null | sort -V | tail -1)"
+    if [ -z "$native" ]; then
+        echo "dist/ holds no manylinux_2_28 platynui-native wheel; build it with \`just build-linux-wheels-manylinux_2_28\`." >&2
+        exit 1
+    fi
+    version="$(basename "$native" | cut -d- -f2)"
+    if [ ! -f "dist/robotframework_platynui-$version-py3-none-any.whl" ]; then
+        echo "dist/ holds no robotframework_platynui $version wheel to go with $(basename "$native"); build it with \`just build-platynui-wheel\`." >&2
+        exit 1
+    fi
+    mkdir -p results
+    # Rootless Podman maps the container's root to this user; Docker's root is the
+    # host's, so only Docker needs results/ handed back.
+    owner=()
+    if [ "$(basename "$engine")" = docker ]; then
+        owner=(-e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)")
+    fi
+    "$engine" run --rm \
+        -v "$PWD:/src:ro" -v "$PWD/dist:/wheels:ro" -v "$PWD/results:/results" \
+        -e PLATYNUI_BACKEND=headless -e PLATYNUI_RHEL8_RUN_ARGS="{{ ARGS }}" \
+        "${owner[@]}" \
+        docker.io/rockylinux/rockylinux:8.6 bash /src/scripts/rhel8-lane.sh
+
 # Run the acceptance lane on the native Windows desktop (UIA + Java providers).
 # No isolated session — the suites launch the apps on the real desktop. Builds
 # the egui test app AND the Inspector binary (the inspector-picker suite

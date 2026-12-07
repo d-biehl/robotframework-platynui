@@ -23,6 +23,8 @@ PlatynUI is a cross-platform UI automation toolkit for Robot Framework, built on
 	- `packages/cli`, `packages/inspector` — Python wrappers around the Rust binaries
 	- `packages/provider-java` — pure-data wheel carrying the Java agent JAR (no Rust; excluded from the Cargo workspace)
 	- `apps/test-app-qt`, `apps/test-app-qml`, `apps/test-app-gtk3`, `apps/test-app-gtk4` — Python fixture apps (PySide6, PyGObject; excluded from the Cargo workspace)
+- C fixture (no workspace, built with `make`):
+	- `apps/test-app-gtk2` — the GTK 2 fixture app (excluded from the Cargo workspace), run only on the RHEL 8 lane (`just test-acceptance-rhel8`: the `manylinux_2_28` wheels in a Rocky Linux 8.6 container)
 
 The Python native package (`packages/native`) is a Cargo workspace member (the root `Cargo.toml` has `members = ["crates/*", "apps/*", "packages/*"]`), so the workspace-wide gates — `just check` (`clippy --workspace`) and `just test` (`nextest --workspace`) — cover it; it is only *named* `platynui_native` (underscore) to follow Python conventions rather than the crates' `platynui-` prefix. `packages/provider-java` is the exception: it holds no Rust and is `exclude`d from the Cargo workspace. Platform/provider status (which OS is real, stub, or experimental, and which backend implements each capability) is in the platform support matrix of [`dev-docs/architecture.md`](dev-docs/architecture.md#platform-support-matrix) — consult it before promising behavior.
 
@@ -59,7 +61,7 @@ The Python native package (`packages/native`) is a Cargo workspace member (the r
 - `just build-java-agent` / `just test-java-agent` / `just test-java-agent-live`
 	- Java agent: build the JAR, its JUnit tests, and the live attach checks against a real JVM. `just build-native` stays JDK-free on purpose — a missing JAR is a runtime diagnostic, not a build failure.
 
-Heavy recipes (`just pre-commit-cross`, the `build-*-wheel` recipes, `just build-all-wheels`, `just test-provider-java-delivery`) take minutes and are not part of the normal verification loop. Do **not** run them unless the user asks or the change clearly warrants it.
+Heavy recipes (`just pre-commit-cross`, the `build-*-wheel` recipes, `just build-all-wheels`, `just build-linux-wheels-manylinux_2_28`, `just test-acceptance-rhel8`, `just test-provider-java-delivery`) take minutes and are not part of the normal verification loop. Do **not** run them unless the user asks or the change clearly warrants it.
 
 ## Design Docs
 

@@ -8,8 +8,13 @@ set -u
 #       when a DISPLAY is present, else headless. Shares the --backend vocabulary
 #       with startcompositor.sh (winit/xephyr are accepted as aliases for nested).
 #   --dpi <n>     Xephyr DPI (nested backend only; default: unset).
-#   --no-window-manager   Start no window manager (icewm): the X server alone
-#       manages the session's windows, as on a display nobody manages.
+#   --window-manager icewm|mutter   The window manager to start (default: icewm).
+#       `mutter` runs GNOME's window manager on its own (`mutter --x11 --replace`),
+#       as on an RHEL 8 desktop; the RHEL 8 lane uses it. An unknown name fails
+#       before any X server starts.
+#   --no-window-manager   Start no window manager: the X server alone manages the
+#       session's windows, as on a display nobody manages. Wins over
+#       --window-manager.
 # Session command: everything after `--` is run inside the session, with the
 # window manager started in the background. With no `--`, the script keeps its
 # original behaviour and execs the interactive window manager.
@@ -17,9 +22,10 @@ set -u
 #   scripts/startxsession.sh                                 # interactive session (window manager)
 #   scripts/startxsession.sh --backend headless -- <command>  # run <command> inside a windowless session
 #   scripts/startxsession.sh --no-window-manager -- <command> # run <command> without a window manager
+#   scripts/startxsession.sh --window-manager mutter -- <command> # run <command> under Mutter
 #
-# The acceptance lanes do not call this directly: the `real-x11` and
-# `real-x11-bare` profiles in robot.toml use it as their `wrapper`, so
+# The acceptance lanes do not call this directly: the `real-x11`, `real-x11-bare`
+# and `real-rhel8` profiles in robot.toml use it as their `wrapper`, so
 # `uv run robotcode --profile real-x11 run` brings the session up itself.
 #
 # Environment variables:
@@ -35,6 +41,7 @@ platynui_lane_scope "$0" "$@"
 SESSION_CMD=()
 DPI=""
 WINDOW_MANAGER=1
+WINDOW_MANAGER_NAME=icewm
 BACKEND="${PLATYNUI_BACKEND:-}"
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -43,6 +50,10 @@ while [[ $# -gt 0 ]]; do
     --backend=*) BACKEND="${1#--backend=}"; shift ;;
     --dpi) DPI="$2"; shift 2 ;;
     --dpi=*) DPI="${1#--dpi=}"; shift ;;
+    --window-manager)
+      [ $# -ge 2 ] || { echo "ERROR: --window-manager needs a name (icewm|mutter)" >&2; exit 1; }
+      WINDOW_MANAGER_NAME="$2"; shift 2 ;;
+    --window-manager=*) WINDOW_MANAGER_NAME="${1#--window-manager=}"; shift ;;
     --no-window-manager) WINDOW_MANAGER=0; shift ;;
     *) shift ;;
   esac
@@ -58,13 +69,21 @@ case "$BACKEND" in
   headless) BACKEND=headless ;;
   *) echo "ERROR: unknown --backend '$BACKEND' (use auto|nested|headless)" >&2; exit 1 ;;
 esac
+# The command that starts each supported window manager, in the background
+# while a session command runs, or exec'd for an interactive session.
+case "$WINDOW_MANAGER_NAME" in
+  icewm) WINDOW_MANAGER_CMD="icewm-session" ;;
+  mutter) WINDOW_MANAGER_CMD="mutter --x11 --replace --sm-disable" ;;
+  *) echo "ERROR: unknown --window-manager '$WINDOW_MANAGER_NAME' (use icewm|mutter)" >&2; exit 1 ;;
+esac
 echo "X11 session backend: $BACKEND" >&2
 if [ "$WINDOW_MANAGER" = 1 ]; then
-  echo "X11 window manager: icewm" >&2
+  echo "X11 window manager: $WINDOW_MANAGER_NAME" >&2
 else
   echo "X11 window manager: none" >&2
 fi
 export PLATYNUI_X11_WINDOW_MANAGER="$WINDOW_MANAGER"
+export PLATYNUI_X11_WINDOW_MANAGER_CMD="$WINDOW_MANAGER_CMD"
 # Serialize the session command and pass it to the inner session shell via an
 # exported variable (avoids fragile quote-breakout inside the bash -c body).
 PLATYNUI_ROBOT_SESSION_CMD=""
@@ -301,7 +320,8 @@ A11Y_EOF
     # returns.
     WM_PID=""
     if [ "$PLATYNUI_X11_WINDOW_MANAGER" = 1 ]; then
-      icewm-session &
+      # Word splitting is intended: the variable holds a command line.
+      $PLATYNUI_X11_WINDOW_MANAGER_CMD &
       WM_PID=$!
       sleep 1
     fi
@@ -314,7 +334,7 @@ A11Y_EOF
   if [ "$PLATYNUI_X11_WINDOW_MANAGER" = 1 ]; then
     # exec openbox-session
     # exec startplasma-x11
-    exec icewm-session
+    exec $PLATYNUI_X11_WINDOW_MANAGER_CMD
   fi
   # Without a window manager the interactive session lasts as long as its X
   # server.

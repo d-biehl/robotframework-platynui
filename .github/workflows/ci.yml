@@ -617,6 +617,77 @@ jobs:
           path: dist/*.whl
           if-no-files-found: error
 
+  # ── RHEL 8 lane: the manylinux_2_28 wheels on RHEL 8.6 ────────────────────────
+  #
+  # Installs the run's wheels in a Rocky Linux 8.6 container with RHEL 8.6's own
+  # packages and runs the GTK 2 suites (profile real-rhel8) in an X11 session
+  # managed by Mutter — exactly what `just test-acceptance-rhel8` does locally
+  # (scripts/rhel8-lane.sh). The wheel directory holds both Linux variants of the
+  # architecture, so the lane also checks that the installer picks manylinux_2_28.
+  # It runs on every CI run: a failure fails the run, and publish.yml publishes
+  # only the wheels of a successful one.
+  acceptance-rhel8:
+    name: Acceptance (RHEL 8.6, ${{ matrix.target }})
+    needs: [build-wheels, build-wheels-linux]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64
+            os: ubuntu-latest
+          - target: aarch64
+            os: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Download the pure-Python wheel
+        uses: actions/download-artifact@v8
+        with:
+          name: wheels-pure-python
+          path: wheels
+
+      - name: Download the manylinux_2_34 wheels
+        uses: actions/download-artifact@v8
+        with:
+          name: wheels-linux-${{ matrix.target }}
+          path: wheels
+
+      - name: Download the manylinux_2_28 wheels
+        uses: actions/download-artifact@v8
+        with:
+          name: wheels-linux-${{ matrix.target }}-manylinux_2_28
+          path: wheels
+
+      # The same container, mounts and environment as `just test-acceptance-rhel8`.
+      - name: Run the RHEL 8 lane in Rocky Linux 8.6
+        run: |
+          mkdir -p results
+          docker run --rm \
+            -v "$PWD:/src:ro" -v "$PWD/wheels:/wheels:ro" -v "$PWD/results:/results" \
+            -e PLATYNUI_BACKEND=headless \
+            docker.io/rockylinux/rockylinux:8.6 bash /src/scripts/rhel8-lane.sh
+
+      - name: RF test summary
+        if: always()
+        continue-on-error: true
+        run: |
+          if [ -f results/summary.md ]; then
+            cat results/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # log.html, the screenshots of failed menu tests and the fixture's own log
+      # (gtk2-<app id>.log) all land in results/.
+      - name: Upload Robot Framework results on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: acceptance-results-rhel8-${{ matrix.target }}
+          path: results/
+          if-no-files-found: ignore
+          retention-days: 14
+
   # ── macOS / Windows wheels ─────────────────────────────────────────────────────
 
   build-wheels-macos-windows:

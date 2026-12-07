@@ -165,6 +165,16 @@ maximizing or restoring a window — carries `window-manager:required`, which `r
 excludes. The suite that proves the behavior without a window manager carries
 `window-manager:none`, which every other lane profile excludes, so it runs on the bare lane alone.
 
+**The RHEL 8 lane selects by inclusion.** Profile `real-rhel8` proves the `manylinux_2_28` wheels —
+the X11-only build for glibc 2.28 systems — on RHEL 8.6's own packages. It runs inside a Rocky
+Linux 8.6 container that installs the run's wheels as a user would and builds only the GTK 2
+fixture, a C program; nothing is built from the Rust sources. Its session is an X11 session managed
+by Mutter, the window manager of an RHEL 8 desktop. That environment offers the GTK 2 fixture and
+nothing else, so this lane is the one exception to selecting by exclusion: it selects exactly the
+tests tagged `platform:rhel8`, which every other lane profile excludes. Start it with
+`just test-acceptance-rhel8` (it needs Podman or Docker); CI runs it on x86_64 and aarch64 after the
+wheel builds, and a failure keeps the run's wheels from being published.
+
 Two rules follow, and they are strict:
 
 - **Never probe the environment to skip.** A `Skip If` on session type or OS hides a
@@ -204,6 +214,7 @@ tests/playground                                manual experiments (no CI)
 | Rust suite | `just test` · `just test-crate <pkg>` |
 | Python bindings + RF mock | `just test-python` · `just test-baremetal` |
 | RF acceptance (real provider) | `just test-acceptance` (this OS) · `…-compositor` / `…-x11` (Linux) · `…-windows` |
+| RF acceptance on RHEL 8.6 (manylinux_2_28 wheels, GTK 2) | `just build-linux-wheels-manylinux_2_28` and `just build-platynui-wheel`, then `just test-acceptance-rhel8` (Podman or Docker) |
 | Full local mock gate | `just pre-commit` |
 
 The RF tag vocabulary and the `robot.toml` profiles that select by it:
@@ -215,6 +226,7 @@ The RF tag vocabulary and the `robot.toml` profiles that select by it:
 | `platform:x11` / `platform:wayland` / `platform:windows` | additionally bound to one platform; **no platform tag = every lane** | `real-x11` and `real-x11-bare` / `real-wayland` / `real-windows` — each inherits `real` and excludes the *other* platforms' tags |
 | `window-manager:required` | needs a window manager's own operations (minimize, maximize, restore) | every lane profile except `real-x11-bare` |
 | `window-manager:none` | proves the behavior on a display without a window manager | `real-x11-bare` only |
+| `platform:rhel8` | needs the RHEL 8 lane's environment (the `manylinux_2_28` wheels, the GTK 2 fixture) | `real-rhel8` only — it includes this tag, every other lane profile excludes it |
 
 The lane entry points choose the profile (§2.6); running the plain `real` profile selects
 everything and is meant for discovery/dry-runs — on a concrete machine, foreign-platform
@@ -278,6 +290,10 @@ same blueprint.
   of the catalog suite's reference implementation (`tests/acceptance/qml/catalog.robot`).
   GTK 3 and GTK 4 (`apps/test-app-gtk3`, `apps/test-app-gtk4`, PyGObject) cover GTK 3's
   ATK bridge and GTK 4's own AT-SPI implementation with its popovers, on Linux only.
+  GTK 2 (`apps/test-app-gtk2`) covers GAIL, GTK 2's accessibility module, which reaches
+  AT-SPI only when `GTK_MODULES` loads it. It is a C program, because no Python 3 binding
+  supports GTK 2, and runs only on the RHEL 8 lane, where it exercises the `manylinux_2_28`
+  wheels against RHEL 8.6's own GTK 2 and AT-SPI stack (§2.6).
   Planned rows: SWT, JavaFX, and later WPF, Avalonia, and native Win32. Fixtures that
   predate the blueprint conform after their per-app retrofit changes; until then their
   historic names and suites stay valid.
