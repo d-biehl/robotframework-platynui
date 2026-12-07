@@ -71,6 +71,19 @@ See proposal.md for the motivation. Facts were verified in the working tree at `
   - A generic Wayland compositor answers every window-manager call with `CapabilityUnavailable` (`crates/platform-linux-wayland/src/window_manager/mod.rs:107-116`, `crates/platform-linux-wayland/src/capabilities.rs:138-151`).
   - The PlatynUI compositor returns `OperationFailed` when it finds no window (`crates/platform-linux-wayland/src/window_manager/platynui_ipc.rs:72-84`).
 
+**AT-SPI: popups under their application.**
+
+- A node directly under its application is a top-level window (`is_window_surface`, `node.rs:295-297`) unless it is a transient popup, which the provider recognizes only by its role: `PopupMenu`, `Menu` or `ToolTip` (`is_transient_popup`, `:304-306`).
+- A top-level window's bounds come from the window manager (`extents.rs:315-353`), and the node gets the window patterns and the window-state attributes.
+- A popup's bounds come from the platform's popup list instead: it is matched by its own size against each listed popup's surface or visible rectangle (`match_listed`, `extents.rs:383-414`), and its descendants count from the rectangle it matched.
+- The provider already reads that list to tell whether a node is a window of its own (`matches_listed_popup`, `node.rs:336-351`), at most once per query and process (`listed_popups`, `:1855-1876`). Reading it needs only the window manager and the process ID, not the node's classification (`:1821-1824`).
+- The X11 popup list holds the process's viewable override-redirect windows of a popup type that carry its `_NET_WM_PID` (`crates/platform-linux-x11/src/window_manager.rs:477-484`). The PlatynUI compositor lists its popup surfaces (`compositor-popup-geometry`).
+- **Measured on the X11 lane** (task 1.1, and by hand in a RobotCode session):
+  - GTK 3 exposes an open context menu as a `Window` named `""` directly under the application, with the menu `context-menu` inside it.
+  - That node reports the AT-SPI layer `Window`, not `Popup`, and its toolkit extents are `(102,416,146,108)`.
+  - The fixture's process has two managed windows besides it: the main `Frame` and the `Dialog` `dialog-modeless`. The X11 lookup cannot tell the menu from them and fails, so its bounds are substituted.
+  - On the compositor the lookup finds no window either (`no matching window found for pid=…, title="", size=(175, 132)`).
+
 **Tests today.**
 
 - `provider-atspi`:
@@ -84,20 +97,25 @@ See proposal.md for the motivation. Facts were verified in the working tree at `
 **Assumed.**
 
 - The X11 lane's window manager, icewm (`scripts/startxsession.sh:44`, `:75`), advertises `_NET_CLIENT_LIST`, `_NET_ACTIVE_WINDOW` and `_NET_CLOSE_WINDOW`. Inferred from the logging-concept verification (task 6.2), whose X11 lane showed no PlatynUI warning.
-- No lane fixture has a top-level window that the X11 lookup cannot find, and no lane application is slow three times. Inferred from the same run, which predates the bare lane. Task 1.1 measures all three lanes.
+- No lane application is slow three times. Inferred from the same run, and confirmed by task 1.1.
+- The open GTK 3 context menu is in the platform's popup list, with the size its node reports, on X11 and on the compositor. GTK 3 makes it an override-redirect popup window with `_NET_WM_PID` on X11 and an `xdg_popup` on Wayland, and the provider already matches GTK 3's menu popups by size (`atspi-element-geometry`). Task 7.2 confirms it on both.
+- Avalonia's `PopupRoot` is listed the same way, so decision 10 covers it too. `add-avalonia-test-app` verifies it.
+
+Task 1.1 refuted one assumption of the first plan: a lane fixture *does* have a top-level node that the X11 lookup cannot find, GTK 3's context menu (decision 10).
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- None of the sites in the proposal warns in a healthy X11, bare X11 or compositor run, however many runtimes, polls and reads the run makes.
+- None of the sites in the proposal warns in a healthy X11, bare X11 or compositor run, however many runtimes, polls and reads the run makes. The only warnings left in the three lanes are the ones a test provokes on purpose: `egui/pointer_monitors.robot` aims at a gap between two monitors, and `pointer-motion` requires that fallback to warn.
+- GTK 3's context menu is placed as a popup, not looked up as a window.
 - Every warning that remains names its subject and its consequence, and fires once per process and display, or once per episode.
 - Every failure stays traceable at debug, with what was tried.
 - Every decision can be tested with log capture, without an X server or an accessibility bus.
 
 **Non-Goals:**
 
-- **The substitution warning** (`extents.rs:148-158`). It stays as `wayland-compositor-detection` requires. How the provider classifies Avalonia's `PopupRoot` is an open question.
+- **The substitution warning** (`extents.rs:148-158`). It stays as `wayland-compositor-detection` requires, for top-level windows the window manager cannot answer for. Decision 10 keeps popups under their application from reaching it; Avalonia's `PopupRoot` is an open question.
 - **The window mode decision.** Managed for a window manager and for a check that cannot be made, bare for none, fixed per runtime, as `33339ae9` defined it.
 - **The window choice.** `choose_window` keeps its order: title, unique size, screen position.
 - **Caching window lookups.** That would change liveness: a window that appears or is re-created has to be found by the next read.
@@ -234,20 +252,43 @@ See proposal.md for the motivation. Facts were verified in the working tree at `
 ### 8. Tests are placed by what they touch
 
 - **X11.** A `#[cfg(test)]` log capture like the AT-SPI one, and unit tests of four things: the missing hints, the reporter, the lookup's decision, and the process-ID error. None of them needs an X server, so `just test` runs them everywhere. The existing tests of `choose_window` and of bare mode stay green unchanged.
-- **AT-SPI.** Registry tests next to the timeout tests, and tests of the window-state helper with a stub window manager.
+- **AT-SPI.** Registry tests next to the timeout tests, tests of the window-state helper with a stub window manager, and tests of decision 10's recognition with the geometry sources `extents.rs` tests already use.
 - **Real provider:** the X11, bare X11 and compositor lanes, with their warnings inspected. The bare lane creates one runtime per suite, on one display, in one process, so it also shows that the window mode is recorded once without a check by hand.
 
   No new ignored `Xvfb` test is added. The X11 reads do not change, and a new ignored binary would need a recipe of its own.
-- **No Robot Framework test.** No keyword changes, and the lanes are the real-provider check.
+- **One Robot Framework test**, for decision 10: in `tests/acceptance/gtk3/catalog.robot`, the open context menu's node under the application has no `@IsActive`. No keyword changes, so the logging parts need none; the lanes are their real-provider check.
 
-### 9. The spec delta adds requirements and modifies none
+### 9. The spec delta adds four requirements and modifies one
 
 - The four requirements are ADDED to `diagnostic-logging`. The existing requirements on levels, log-or-return, once per episode and capabilities that are not there already forbid what this change removes. The added ones state the new promises concretely, and none of the existing requirements has to be carried in full text.
+- *A popup is placed where the platform shows it* of `atspi-element-geometry` is MODIFIED for decision 10. Its existing scenarios stay as they are.
 - Three of them are narrower than the rest:
   - the window-state requirement names the AT-SPI provider, because JAB discards its errors the same way and is not part of this change;
   - the error-text sentence of the lookup requirement names X11, because the PlatynUI compositor's lookup error has its own wording;
   - the window-mode requirement names X11, the only platform with a window mode. For bare mode it points to *A capability that is not there says so once* instead of restating it.
 - `skip_specs` was rejected. The log is user interface (`dev-docs/logging.md` §1), and this change alters what users see there, including new warnings and a new info record.
+
+### 10. A node under its application that matches a listed popup is a popup
+
+Added after task 1.1, by the maintainer's decision to make the lanes warning-free here rather than in a later change.
+
+- **The rule.** A node directly under its application, in none of the popup roles, is a popup when its size matches a popup the platform lists for its process. The match is the one placement already uses (`match_listed`): the node's own size against each listed popup's surface or visible rectangle, within 2 px.
+- **What follows.** The provider treats such a node as it treats a transient popup today:
+  - it is not a top-level window, so the window manager is not asked for it;
+  - it offers no window patterns and no window-state attributes;
+  - its bounds and its descendants' placement come from the listed popup, through the existing popup path of `extents.rs`.
+- **One decision, two users.** A pure function in `extents.rs` decides whether a node matches a listed popup. The node calls it with the popup list, and its tests call it with geometry sources that answer directly.
+- **When it is read.**
+  - The node reads its verdict once and keeps it, like its popup layer (`node.rs:311-319`). A node lives as long as one enumeration, and a popup's accessible is new each time it opens.
+  - The list itself is read at most once per query and process, through `listed_popups`.
+  - The read needs the window manager and the process ID only, so it does not depend on the classification it decides.
+
+*Alternatives rejected:*
+
+- **The role.** Treating a `Window` named `""` as a popup decides from the role, which `element-visible-area` and this provider avoid, and it would miss Avalonia's `PopupRoot`, a `Frame`.
+- **The AT-SPI popup layer.** GTK 3 reports the layer `Window` for its context-menu window (measured).
+- **Matching only after the window-manager lookup fails.** With a single window in the process the X11 lookup succeeds, takes that window, and gives the menu its bounds. The menu would also keep its window patterns, and auto-activation could re-stack it mid-interaction.
+- **Matching the position as well.** Wayland toolkits report window-relative positions. Matching by size is how the provider matches popups elsewhere, and the match is near-exact.
 
 ## Risks / Trade-offs
 
@@ -255,7 +296,10 @@ See proposal.md for the motivation. Facts were verified in the working tree at `
 - **[A loaded CI runner still reaches three slow operations of one application]** → Then the run did lose time, and the warning names the application. The count and the threshold are named constants, and the check of the lanes' warnings shows whether they fire.
 - **[Fewer warnings hide a real lookup problem]** → The consumers still report once. The substitution warning prints the lookup's error, and an action fails with it. Every lookup stays in the debug log, with its PID and its candidates.
 - **[A user expected a window manager, and none is detected]** → No warning says so any more. The operations that need one fail naming that no window manager runs on the display, and the mode is in the info record with `native_log_level=info`.
-- **[Avalonia's `PopupRoot` still warns once per popup window]** → See Open Questions.
+- **[A real window has the size of an open popup of its process]** → Decision 10 would take it for a popup, place it from the popup list and drop its window patterns. That needs a window and an open popup of one process whose sizes agree within 2 px; no fixture has such a pair. The verdict is per node, so the next enumeration decides again once the popup is closed.
+- **[A popup is read before the platform lists it]** → Its node stays a window for its life, as it is today, with the substitution warning once. A query finds an opened popup after the toolkit has shown it, so the window system lists it by then; the lanes would show the warning otherwise.
+- **[Every top-level costs one popup-list read per query]** → Only once per process and query, and only for nodes directly under an application that are in no popup role. On X11 that is one `QueryTree` plus a few property reads per root window, which hit-test and `IsInView` already pay.
+- **[Avalonia's `PopupRoot`]** → See Open Questions.
 - **[The process-wide set of reported records grows]** → It is bounded by the number of displays times three: the mode, missing hints, a failed check.
 - **[Process-wide state in unit tests]** → nextest runs every test in its own process. The tests also use distinct display names, so a plain `cargo test` is safe too.
 - **[`java-provider-linux` edits `window_manager.rs` too]** → It edits different functions. Whichever change lands second rebases.
@@ -263,13 +307,17 @@ See proposal.md for the motivation. Facts were verified in the working tree at `
 
 ## Migration Plan
 
-- **Behavioral, in the log only**, plus one error text. No keyword, API, attribute or configuration changes. The tests and docs are additive.
+- **Behavioral:**
+  - in the log, plus one error text;
+  - GTK 3's context-menu window, and any other popup under its application that the platform lists, is placed as a popup and loses the window patterns and window-state attributes it should never have had.
+
+  No keyword, API or configuration changes. The tests and docs are additive.
 - **Native rebuild:** yes. Both crates are linked into `packages/native`, the CLI and the Inspector. The lane recipes rebuild the native package themselves.
 - **Sequence:**
   1. Record the lanes' warnings before the change.
   2. The tests, which fail to compile or fail.
   3. The X11 platform.
-  4. The AT-SPI provider.
+  4. The AT-SPI provider, with decision 10.
   5. The docs.
   6. The verification: unit tests and the three Linux lanes.
 - **Order with other changes:**
@@ -280,12 +328,8 @@ See proposal.md for the motivation. Facts were verified in the working tree at `
 
 ## Open Questions
 
-- **Avalonia's `PopupRoot` on X11.** Since `atspi-application-level`, it is a `control:Frame` under the application level, so it is a top-level window whose bounds come from the window manager (`openspec/changes/add-avalonia-test-app/design.md:266-270`).
-  - With a modeless dialog open, this change turns its ambiguous lookup into debug. `extents.rs:148-158` still warns once per popup window and episode that the window manager cannot answer for it. Since a popup is a new accessible each time it opens, *assumed* not verified, that is one warning per popup opened.
-  - With the main window alone, the lookup takes the main window and nothing warns, but the bounds are wrong. That is `add-avalonia-test-app`'s provider defect, not a logging question.
+- **Avalonia's `PopupRoot` on X11.** Since `atspi-application-level`, it is a `control:Frame` under the application level (`openspec/changes/add-avalonia-test-app/design.md:266-270`).
+  - Decision 10 treats it as a popup when the platform lists it with the size its node reports. That is *assumed*: no lane runs Avalonia yet.
+  - If it is not listed, it stays a top-level window: with a modeless dialog open, its ambiguous lookup is debug and the substitution warning fires once per popup; with the main window alone, the lookup takes the main window and the bounds are wrong.
 
-  Two answers are possible:
-  - the provider treats a `PopupRoot` as a transient popup, which `add-avalonia-test-app`'s Risks foresee as a provider change with its own test;
-  - or the once-per-window warning is accepted as the correct report of a substituted geometry, and the Avalonia X11 run is not warning-free.
-
-  The answer changes neither this change's specs nor its tasks. It is needed before `add-avalonia-test-app` relies on a warning-free X11 run.
+  `add-avalonia-test-app` verifies which of the two holds before it relies on a warning-free X11 run. The answer changes neither this change's specs nor its tasks.

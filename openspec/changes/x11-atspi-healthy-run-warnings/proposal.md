@@ -14,6 +14,13 @@ A healthy run has no warning from PlatynUI. That is the promise of the logging c
 
 Three smaller findings of the same code ride along (priority B): no warning names an AT-SPI application that stays slow; `IsActive` and the window-state attributes read `False` without any record when the window cannot be found (`node.rs:1731-1736`, `:1759-1762`); and the error for an element without a process ID reads `extract PID from UiNode` (`window_manager.rs:997`).
 
+The baseline of the three Linux lanes (task 1.1) found one more source, outside A1, that keeps every lane from being warning-free:
+
+- **A GTK 3 context menu is taken for a window.** GTK 3 exposes an open context menu as a `Window` directly under its application. The provider recognizes a popup there only by its role (`PopupMenu`, `Menu`, `ToolTip`, `crates/provider-atspi/src/node.rs:304-306`), so it takes this one for a top-level window: it asks the window manager for its geometry and gives it window patterns.
+  - On X11 the lookup cannot tell it from the process's two windows and warns 23 times per lane.
+  - The substitution warning follows once, on the compositor too.
+  - With a single window in the process, the X11 lookup would instead take that window, and the menu would silently get the window's bounds.
+
 It matters more now for three reasons:
 
 - **Polling.** `Wait Until Attribute Value` re-reads the element on every attempt (`src/PlatynUI/BareMetal/__init__.py:2244-2282`). A window lookup that fails therefore warns on every poll.
@@ -38,10 +45,14 @@ It matters more now for three reasons:
   - Each slow operation is a debug record.
   - An application instance whose operations have exceeded the threshold three times is warned about once, through the provider's per-application registry. The warning names the application and says that queries that include it are slow.
   - An application already warned about for timing out is not warned about again for being slow. The episode ends when the instance leaves the accessibility bus.
+- **A popup under its application is recognized from the platform, not only by its role.** A node directly under its application whose size matches a popup the platform lists for its process is a popup, as the provider already matches popups elsewhere. GTK 3's context-menu window is one; Avalonia's `PopupRoot` is expected to be another.
+  - Its bounds and the placement of its descendants come from the popup list.
+  - It is not looked up through the window manager, and it offers no window patterns and no window-state attributes.
+  - The X11 lookup warnings and the substitution warning for it disappear.
 - **A window-state read that falls back to `False` is traceable.** When the window manager cannot find the window or cannot answer, `IsActive`, `IsMinimized`, `IsMaximized` and `IsTopmost` still read `False`. The AT-SPI provider now records at debug which window it was and why. A window manager that reports window management as an unavailable capability is not recorded per read; this is the case for a generic Wayland compositor.
 - **Docs:**
   - `dev-docs/logging.md`: the table of episode subjects, the once-per-process examples and the map of spec requirements;
-  - `dev-docs/platform-linux.md`: the X11 initialization and the window manager's sections on the two window modes and the window lookup;
+  - `dev-docs/platform-linux.md`: the X11 initialization, the window manager's sections on the two window modes and the window lookup, and the AT-SPI section on how a popup under its application is recognized;
   - the Status lines of the implemented entries in `review-findings.md`.
 - **Deliberately unchanged:**
   - The bounds substitution warning (`crates/provider-atspi/src/extents.rs:148-158`, once per window and episode). It is the report that the `wayland-compositor-detection` spec requires.
@@ -54,9 +65,10 @@ Behavior changes that users see, for the release notes:
 - A display without a window manager no longer shows a warning. Its window mode is recorded at info, once per display.
 - A window manager that lacks some hints, or a window manager check that cannot be made, is warned about once per display instead of once per runtime.
 - An AT-SPI application that stays slow is named once, instead of one warning per slow node.
+- An open GTK 3 context menu is placed from the platform's popup list, and its window node no longer offers window patterns or window-state attributes such as `@IsActive`.
 - The error of a window action on an element without a process ID says so.
 
-PlatynUI is at 0.x, and nothing here is breaking: no keyword, argument, attribute value or configuration key changes.
+PlatynUI is at 0.x, and nothing here is breaking: no keyword, argument or configuration key changes. The one change to what a query sees is the GTK 3 context menu's window, which loses attributes and patterns it should never have had.
 
 ## Capabilities
 
@@ -71,6 +83,7 @@ None.
   - a failed window lookup is reported by the layer that decides what it means;
   - an AT-SPI window-state read that falls back to `False` is traceable;
   - an X11 display's window mode is recorded once, and its window manager findings are warned once.
+- `atspi-element-geometry`: the requirement *A popup is placed where the platform shows it* also counts a node directly under its application as a popup when its size matches a popup the platform lists for its process, and says that such a node is not a top-level window.
 
 ## Impact
 
@@ -81,20 +94,23 @@ None.
     - a new `#[cfg(test)]` log capture, `src/test_log.rs`.
   - `crates/provider-atspi`:
     - `src/timeout.rs`: the threshold constant, and slowness in the per-application registry;
-    - `src/node.rs`: the child-list measurement and the window-state reads;
+    - `src/node.rs`: the child-list measurement, the window-state reads, and the recognition of a popup under its application;
+    - `src/extents.rs`: the decision whether a node matches a listed popup, shared by placement and recognition;
+    - `src/window_state.rs`: the window-state reads and their records;
     - `src/lib.rs`: the application-resolution measurement.
   - No change to `platynui-core`, the runtime or any other window manager.
 - **Python / Robot Framework:** no keyword, argument or API change.
 - **Tests:**
-  - Rust unit tests with log capture, written first: the X11 check, the X11 lookup, the AT-SPI registry and the window-state reads.
+  - Rust unit tests with log capture, written first: the X11 check, the X11 lookup, the AT-SPI registry, the window-state reads, and the recognition of a popup under its application.
+  - One acceptance test in `tests/acceptance/gtk3/catalog.robot`: the open context menu's window is no window.
   - The X11, bare X11 and compositor acceptance lanes, with their warnings inspected. The bare X11 lane creates one runtime per suite on one display, in one process, so it also shows that the window mode is recorded once.
 - **Native rebuild:** yes. Both crates are linked into `packages/native`, the CLI and the Inspector.
 - **Platforms:** Linux only.
   - X11, in managed and in bare mode: all parts.
-  - The PlatynUI compositor and generic Wayland: the AT-SPI parts, meaning the slow application and the window-state reads.
+  - The PlatynUI compositor and generic Wayland: the AT-SPI parts, meaning the slow application, the window-state reads, and popups under their application where the compositor lists popups (the PlatynUI compositor does).
   - Windows and macOS are untouched. JAB discards its window-lookup errors the same way (`crates/provider-java-jab/src/node.rs:1281`, `:1321`), and stays out of scope.
 - **Coordination:**
-  - `add-avalonia-test-app` should land after this change, or together with it, before its X11 popup checks (its task 2.4) rely on a warning-free run. What the provider does with a `PopupRoot` stays an open question (design).
+  - `add-avalonia-test-app` should land after this change, or together with it, before its X11 popup checks (its task 2.4) rely on a warning-free run. Its `PopupRoot` is a popup under its application, so the new recognition should cover it; that change verifies it (design, Open Questions).
   - `java-provider-linux` adds a window enumeration and a window-to-process rule to `platform-linux-x11` (its tasks 1.1-1.2). It touches the same file as this change, but not the same functions, so whichever lands second rebases. Its design already calls `_NET_WM_PID` client-claimed (`openspec/changes/java-provider-linux/design.md:80`).
   - `add-niri-cosmic-window-backends` adds window lookups for two Wayland compositors. The lookup requirement of this change binds every window manager, so those lookups return their failures and record them at most at debug.
   - No other open change edits this code.
