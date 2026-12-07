@@ -1,0 +1,179 @@
+# Design
+
+## Context
+
+See proposal.md for the motivation and `specs/` for the requirements.
+
+**How the Linux platform is put together today (verified in the code):**
+- `platynui-platform-linux` depends unconditionally on both sub-platforms (`crates/platform-linux/Cargo.toml:15-17`). It registers two platform factories, `x11` (`crates/platform-linux/src/lib.rs:24-44`) and `wayland` (`:46-84`). The Wayland crate is called in one place only, `create_wayland_bundle` (`:72`).
+- `libxkbcommon` is linked only through `platynui-xkb-util`, via the `xkbcommon` crate's plain `#[link(name = "xkbcommon")]`. Of the shipped crates, only `platynui-platform-linux-wayland` uses it (`crates/platform-linux-wayland/src/input/{eis,virtual_input,control_socket}.rs`); `apps/eis-test-client` is not shipped. The symbol RHEL 8 lacks comes from `crates/xkb-util/src/reverse_lookup.rs:198`.
+- The runtime asks each factory `can_serve` and uses the first that answers yes. When none does, it warns once ("no platform backend can serve this session"), uses a fallback desktop and keeps the providers working (`crates/runtime/src/runtime/mod.rs:420-445`). A forced backend that is not registered fails with "no platform backend '<id>' is registered" (`:402-407`).
+- The three wheel packages set `auditwheel = "skip"` (`packages/{native,cli,inspector}/pyproject.toml`, since `22adba3a`). The `manylinux_2_34` wheels therefore need the system's `libxkbcommon` ≥ 1.0 although they are tagged manylinux. This change leaves that as it is (Non-Goals).
+- CI builds Linux wheels in `build-wheels-linux` (`.github/workflows/ci.yml:510-596`), one matrix entry per architecture, inside `quay.io/pypa/manylinux_2_34_*` containers through `PyO3/maturin-action`. Publishing accepts only the artifact set listed in `scripts/release_wheels.py:17-25`. Both the nightly upload (`scripts/publish_dev.py:128`) and the tag release (`.github/workflows/publish.yml:77`) require the CI run's conclusion `success`.
+- The Linux lane profiles run through `wrapper` chains ending in `scripts/platynui-robot-session.sh`. That script builds the egui fixture and the Inspector with Cargo (`:63-75`) and hands over the Python fixtures.
+
+**Verified by experiment on 2026-12-07** (in containers; scripts and logs from that session, not in the repo):
+- A `manylinux_2_28` build without Wayland, made in a scratch copy with the feature this design describes, needs only glibc 2.28 and passes `--auditwheel check`. `cargo tree -p platynui_native --no-default-features -i platynui-xkb-util` is empty.
+- With both variants of one version in a find-links directory, pip and uv installed `manylinux_2_28` on Rocky Linux 8.6 and `manylinux_2_34` on Rocky Linux 9.
+- On Rocky Linux 8.6 (at-spi2-core 2.28.0, at-spi2-atk 2.26.2, GTK 2.24.32, Mesa 21.3.4), the glibc 2.28 wheels in a uv-managed Python 3.12:
+  - passed a BareMetal suite against a GTK 2 prototype app (menu, entry with umlauts, check box, combo box, button) and against zenity (GTK 3);
+  - started the Inspector;
+  - ran under `scripts/startxsession.sh --backend headless --no-window-manager` unchanged.
+- A GTK 2 app is absent from the AT-SPI tree unless `GTK_MODULES=gail:atk-bridge` is set. The maintainer confirmed that the RHEL 8 desktops in use do not load the modules themselves.
+- Mutter 3.32.2 from the 8.6 AppStream runs under Xvfb as `mutter --x11 --replace --sm-disable` once `gnome-settings-daemon` provides its settings schemas (93 extra packages; without them it aborts on the missing `org.gnome.settings-daemon.peripherals.touchscreen` schema). PlatynUI then finds an EWMH window manager named `Mutter`, and the GTK 2 prototype suite passed with window activation turned on. xfwm4 and icewm also run, but exist for EL8 only in EPEL, which is not frozen at 8.6.
+- `startxsession.sh` inside the container warns about a missing `/run/user/0` unless `XDG_RUNTIME_DIR` is set.
+- In a Wayland session the build without Wayland warns "no platform backend can serve this session … backends=["x11"]" and still answers tree queries; this change replaces that with a hard error (D2).
+- `--auditwheel check` on the command line overrides the packages' `auditwheel = "skip"`. A build that links the system's `libxkbcommon` failed with "Your library requires copying the above external libraries".
+
+**Assumed, not yet verified:**
+- Which catalog behaviors GAIL (GTK 2's accessibility bridge) exposes as the blueprint asks, above all the tree and list items and the dialogs' modal state. Tasks 5.2 and 5.3 find out while building the fixture against the real tree.
+
+## Goals / Non-Goals
+
+**Goals:**
+- A wheel set that installs and works on glibc 2.28 in X11 sessions, chosen automatically by installers.
+- A lane that proves it on RHEL 8.6's own packages before anything is published.
+- No behavior change for default builds, the `manylinux_2_34` wheels and the existing lanes.
+
+**Non-Goals:**
+- Making the `manylinux_2_34` wheels independent of the system's `libxkbcommon` (static linking was shown to work, see D1, but is a separate decision).
+- Wayland on glibc 2.28 systems.
+- The at-spi2-atk 2.26 `GetActions` crash (own change, see proposal).
+- Running the GTK 2 suites on the other Linux lanes (decided with the maintainer).
+
+## Decisions
+
+### D1: Leave Wayland out of the glibc 2.28 variant with a Cargo feature
+
+`platynui-platform-linux` gets `[features] default = ["wayland"]`, with `wayland = ["dep:platynui-platform-linux-wayland"]` and the dependency made optional. The whole Wayland factory block (`lib.rs:46-84`, factory, constants, registration and its tests) is compiled only with the feature.
+- `packages/native`, `crates/cli` and `apps/inspector` depend on `platynui-platform-linux` with `default-features = false` and declare `default = ["wayland"]`, `wayland = ["platynui-platform-linux/wayland"]`.
+- `packages/cli` and `packages/inspector` pass it on to `platynui-cli` and `platynui-inspector` in the same way.
+- A build with `--no-default-features` thus drops Wayland and with it `platynui-xkb-util` and `libxkbcommon`.
+- Verified in a scratch copy: both variants pass `cargo check`, and the dependency tree is as described.
+
+`packages/native`'s `mock-provider` feature is unaffected. `--no-default-features` removes only `wayland`, because `default` held nothing before.
+
+Alternatives considered:
+- **Link libxkbcommon statically into the 2.28 variant:** works (verified), but adds a C library build to CI and ships a Wayland backend that cannot work on RHEL 8's GNOME 3.32 anyway.
+- **Bundle libxkbcommon with `--auditwheel repair`:** rejected, because it crashes the Inspector. winit loads the system's `libxkbcommon` 0.9.1 with `dlopen`, and that library's internal calls bind to the bundled 1.7 copy in the executable's global scope. Backtrace: `atom_intern` ← `xkb_keymap_mod_get_index` (bundled) ← `xkb_state_mod_name_is_active` (`/lib64/libxkbcommon.so.0`).
+- **Load libxkbcommon with `dlopen`:** needs a rewrite of `xkb-util` against raw FFI and still finds only 0.9.1 on RHEL 8.
+
+### D2: Refuse a Wayland session with a stub `wayland` factory
+
+Without the `wayland` feature, `platynui-platform-linux` registers a `wayland` factory that keeps the real factory's `can_serve` (`lib.rs:58-63`: the configured backend is `wayland`, or none is configured and the session is Wayland). Its `create` returns `PlatformError::UnsupportedPlatform` (`crates/core/src/platform/error.rs:10`). The details say that this build of PlatynUI supports X11 sessions only and recommend logging in to an X11 session (for example "GNOME on Xorg").
+
+The runtime turns a failing `create` into `ProviderError::InitializationFailed` and does not start (`crates/runtime/src/runtime/mod.rs:421-426` for a detected session, `:415-418` for a configured backend). This is the maintainer's decision: a test run in the wrong session should fail at once with the reason, instead of running without input devices. A configured `x11` backend is unaffected, because the runtime looks up the configured factory by its ID (`:402`), so X11 applications under XWayland stay reachable.
+
+- **Placement:** the stub lives next to `X11Factory` in the crate that knows the feature, and needs no change to the runtime or to the `PlatformFactory` trait.
+- **Logging:** none of its own. The error travels to the caller (CLI exit, Robot keyword failure, Inspector startup error), as `dev-docs/error-handling.md`'s log-or-return rule asks.
+
+Alternatives considered:
+- **Warn once and keep the degraded runtime (tree reading only):** the first plan, rejected by the maintainer.
+- **Leave the factory out entirely:** gives "no platform backend can serve this session" for a detected session, which does not name the cause, and "not registered" for a configured one.
+
+### D3: Extend the existing wheel matrix instead of adding a job
+
+`build-wheels-linux` gets two entries, `x86_64` and `aarch64`, with `variant: -manylinux_2_28`, the `manylinux_2_28` containers, no `before-script-linux` (no `libxkbcommon-devel`) and `extra: --no-default-features --auditwheel check`.
+- The existing entries get `variant: ""`, `before: yum install -y libxkbcommon-devel` and `extra: ""`. They build exactly as before.
+- The three maturin steps append `${{ matrix.extra }}` and use `${{ matrix.before }}`. The artifact name becomes `wheels-linux-${{ matrix.target }}${{ matrix.variant }}`.
+- The runner OS stays `ubuntu-latest` / `ubuntu-24.04-arm`, because the glibc of the build comes from the container, not the runner.
+
+`scripts/release_wheels.py`'s `ARTIFACTS` gains `wheels-linux-x86_64-manylinux_2_28` and `wheels-linux-aarch64-manylinux_2_28`. The test fixture `tests/publishing/conftest.py:19-20` maps them to their platform tags. The platform-consistency check (`PLATFORM_PROJECTS`) needs no change, because all three projects get both variants. The CI header comment, CONTRIBUTING §10 and the spec text move from seven to nine artifacts.
+
+Alternative considered: a separate job that runs on tags only. Rejected, because the nightly dev upload publishes `main` runs and needs the complete set from every run.
+
+### D4: Let the installers choose
+
+The variants share name and version and differ only in the platform tag. pip and uv rank `manylinux_2_X` tags by descending X up to the target's glibc. Verified with `pip debug --verbose`: 24 manylinux tags starting at `2_28` on Rocky 8.6, 30 starting at `2_34` on Rocky 9. No marker, extra or separate project name is needed.
+
+Alternative considered: a separate project (for example `platynui-native-legacy`). Rejected, because `robotframework-PlatynUI` pins `platynui-native` by exact version and name, and users would have to pick.
+
+### D5: A C fixture with a Makefile
+
+`apps/test-app-gtk2` holds `main.c`, a `Makefile` (`pkg-config gtk+-2.0`, output directory selectable through `BUILD_DIR`, because the repository is mounted read-only in the lane) and a README.
+- **Why C:** PyGObject does not support GTK 2, and PyGTK is Python 2 only.
+- **Workspace:** the directory is added to the Cargo workspace's `exclude` list (`Cargo.toml:9-13`) next to the other non-Rust fixtures.
+- **Names:** the fixture names widgets through their ATK objects (`atk_object_set_name`) where GAIL does not take the label. Windows carry their titles.
+- **Observables:** the status label and the last-action label put the observable into their text, which GAIL reports as the name.
+- **Item names:** list, tree and combo-box items carry the canonical names as their text.
+- **Accessibility check:** the fixture checks before showing its window that GAIL is loaded (the main window's accessible is not an `AtkNoOpObject`) and that `GTK_MODULES` names `atk-bridge`. Otherwise it exits non-zero with the remedy.
+- **CLI:** parsed by hand (`--title`, `--auto-close`, `--open-modal`, `--app-id`). `--app-id` sets the program class (`g_set_prgname`) and names the log file in the launcher, as for GTK 3.
+
+The suites mirror `tests/acceptance/gtk3`:
+- `__init__.robot` with `acceptance real platform:rhel8`;
+- `resources/gtk2app.resource`, which launches `PLATYNUI_TEST_APP_GTK2_BIN` directly, pins by ProcessId and fails, not skips, when the binary is missing;
+- `catalog.robot` with the canonical test set;
+- `modal.robot`.
+
+GTK 3's header-bar and size tests (`gtk-test-app` capability) are not part of the blueprint and are not carried over.
+
+Alternative considered: the small prototype app. Rejected by the maintainer in favour of a blueprint fixture.
+
+### D6: The RHEL 8 lane is a profile with its own session tail
+
+`robot.toml` gets `real-rhel8`, which inherits `real`, includes `platform:rhel8` and excludes `window-manager:none`. Its wrapper is `["scripts/startxsession.sh", "--window-manager", "mutter", "--", "scripts/platynui-rhel8-session.sh"]`. The four other lane profiles add `platform:rhel8` to their excludes.
+
+`scripts/startxsession.sh` gets `--window-manager <icewm|mutter>`, default `icewm`. It starts the chosen manager where it starts `icewm-session` today (`scripts/startxsession.sh:303-317`), Mutter as `mutter --x11 --replace --sm-disable`, and logs it in the line that names the window manager (`:62-66`). `--no-window-manager` keeps working and wins over the option. An unknown name fails before the X server starts.
+
+`platynui-rhel8-session.sh` does the following:
+1. refuses a bare invocation;
+2. runs `linux-a11y-enable.sh`;
+3. builds the GTK 2 fixture with `make` into `${TMPDIR:-/tmp}/platynui-test-app-gtk2`;
+4. exports `PLATYNUI_TEST_APP_GTK2_BIN` and `GTK_MODULES=gail:atk-bridge`;
+5. `exec`s the appended command.
+
+Reasoning:
+- **Why not `platynui-robot-session.sh`:** it builds Rust fixtures with Cargo, the container has no Rust, and the lane must test the wheels, not a source build.
+- **Why Mutter:** it is the window manager of an RHEL 8.6 desktop, it ships in the frozen 8.6 AppStream, and it was verified in the container (Context). Window activation and window-manager tests therefore run as on the target system. xfwm4 and icewm need EPEL, whose packages keep moving past 8.6 (maintainer's decision).
+
+Alternative considered: running plain `robot` with `--include platform:rhel8` in the container. Rejected, because the profile is the lane's entry point (capability `acceptance-lane-selection`), and with it `robotcode discover` shows the selection without starting anything.
+
+### D7: One container script for CI and local runs
+
+`scripts/rhel8-lane.sh` runs inside `docker.io/rockylinux/rockylinux:8.6` with the repository mounted read-only at `/src`, the wheels at `/wheels` and a writable `/results`. It does the following:
+1. replaces the image's repositories with the 8.6 BaseOS and AppStream vault URLs, with `gpgcheck=1` against the image's `RPM-GPG-KEY-rockyofficial`;
+2. installs `xorg-x11-server-Xvfb mutter gnome-settings-daemon at-spi2-core at-spi2-atk dbus-x11 gtk2-devel gcc make`, writes a machine ID (`dbus-uuidgen --ensure`), exports `XDG_RUNTIME_DIR` (a private directory under `/tmp`), and logs the distribution, the architecture, glibc and the versions of GTK 2, Mutter and the AT-SPI packages. The vault URLs take the architecture from `uname -m`;
+3. installs with the `uv` binary mounted from the host (no download script inside the container; the host's uv version is the one CI pins with `setup-uv`):
+   - `uv venv -p 3.12 /opt/venv`;
+   - `uv pip install --no-index --find-links /wheels platynui-native platynui-cli platynui-inspector`, which is where the variant is chosen;
+   - then `uv pip install --find-links /wheels "robotframework-PlatynUI[cli,inspector]" "robotcode[runner]>=2.7.0"`, whose exact pins the first step already satisfies;
+4. checks the installed `WHEEL` tags (`manylinux_2_28`), the import locations below `/opt/venv` and `platynui-cli --version`;
+5. runs `cd /src && robotcode --profile real-rhel8 run -d /results`, with `PLATYNUI_BACKEND=headless` set by the caller;
+6. writes `robotcode results summary --failed` to `/results/summary.md`.
+
+CI job `acceptance-rhel8`:
+- a matrix over `x86_64` (`ubuntu-latest`) and `aarch64` (`ubuntu-24.04-arm`), `needs: [build-wheels, build-wheels-linux]`, no branch or event condition, so it runs on every CI run including pull requests (maintainer's decision);
+- the image `docker.io/rockylinux/rockylinux:8.6` is multi-architecture (`amd64`, `arm64` checked), so the same image name serves both entries;
+- steps: checkout, `astral-sh/setup-uv`, download `wheels-pure-python`, `wheels-linux-<arch>` and `wheels-linux-<arch>-manylinux_2_28` into `wheels/`, then `docker run` the script;
+- on failure it uploads `results/` and the fixture log;
+- the summary file goes to `$GITHUB_STEP_SUMMARY`. `just test-summary` is not used, because its `uv run` would sync the whole project environment on the runner.
+
+Local recipes:
+- `just test-acceptance-rhel8` runs the same `docker run`/`podman run` against `dist/` and `results/`. It prefers Podman over Docker, and checks before starting that `dist/` holds a `manylinux_2_28` `platynui-native` wheel and the pure-Python wheel.
+- `just build-linux-wheels-manylinux_2_28` runs `maturin build --no-default-features --compatibility manylinux_2_28 --auditwheel check` for the three packages in `quay.io/pypa/manylinux_2_28_<host arch>`, with rustup installed in the container and Cargo's registry in a named volume.
+- Both recipes are listed as heavy in AGENTS.md.
+
+### D8: Keep the build without Wayland linted and tested
+
+- `just clippy` adds `cargo clippy -p platynui-platform-linux --no-default-features --all-targets -- -D warnings`.
+- `just test` adds `cargo nextest run -p platynui-platform-linux --no-default-features`.
+- The new Rust tests live in `platynui-platform-linux`: the stub's X11-only error for a detected and for a configured Wayland session, and that a configured `x11` backend is still served. They run in a child process without a display, as the existing tests in `lib.rs` do.
+- Only this crate has code under the feature; its dependents only forward it, and the glibc 2.28 wheel build compiles them in every CI run.
+
+## Risks / Trade-offs
+
+- **[Rocky's vault moves or is unreachable]** → The lane fails before any suite with the dnf error. The mirror URL lives in one place in `rhel8-lane.sh`; switching to `rockylinux:8` (8.10, same glibc) is a one-line fallback.
+- **[GAIL does not expose a catalog behavior]** → Documented skip with the limitation named, as the blueprint allows. The fixture README records each one.
+- **[A failing keyword lists all attributes and hits the at-spi2-atk `GetActions` crash]** → The fixture would die and hide the first failure. The GTK 2 suites read single attributes. If a failure message turns out to enumerate attributes, the follow-up `GetActions` change fixes it; until then the fixture's log shows the crash.
+- **[glibc 2.28–2.33 distributions with wlroots compositors lose Wayland]** → Their GNOME versions have no libei anyway. The README names the limit, and source builds keep Wayland.
+- **[Mutter needs more of GNOME than its own package]** → `gnome-settings-daemon` for its schemas, found by experiment. If a later run aborts on another missing schema, the lane fails at session start with Mutter's message; the fix is one more package in `rhel8-lane.sh`.
+- **[A test run in a Wayland session now fails where it used to degrade]** → Intended (D2). The error names the remedy, and a configured `x11` backend remains as an explicit way out.
+- **[Two more wheel builds and two lane runs per CI run, pull requests included]** → They run in parallel with the existing jobs; wall time grows by the lane's few minutes after the wheel stage, CI minutes grow accordingly.
+- **[RHEL 8.6 is out of Red Hat's update support]** (EUS ended 2024-05-31, E4S 2026-05-31) → The lane pins 8.6 because that is the target system; the glibc floor stays valid for every RHEL 8 minor.
+
+## Migration Plan
+
+- **Additive:** nothing existing changes behavior. Default features keep Wayland, and the `manylinux_2_34` wheels, the existing lanes and local builds are unchanged.
+- **Native rebuild:** only for the new variant, which CI builds. Developers need no rebuild.
+- **Rollout:** a run on `main` produces nine artifacts. The next nightly upload publishes 23 wheels; the `manylinux_2_28` wheels appear next to the existing ones on PyPI.
+- **Rollback:** remove the two matrix entries, the two artifact names, the `acceptance-rhel8` job and the profile's excludes. The Cargo feature can stay, because it is inert while on by default. Wheels already on PyPI stay there; installers on glibc 2.34+ keep choosing `manylinux_2_34`.
