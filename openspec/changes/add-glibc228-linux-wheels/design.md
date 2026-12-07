@@ -132,7 +132,7 @@ Alternative considered: running plain `robot` with `--include platform:rhel8` in
 
 ### D7: One container script for CI and local runs
 
-`scripts/rhel8-lane.sh` runs inside `docker.io/rockylinux/rockylinux:8.6` with the repository mounted read-only at `/src`, the wheels at `/wheels` and a writable `/results`. It does the following:
+`scripts/rhel8-lane.sh` runs inside `docker.io/library/rockylinux:8.6`, the Docker official image, with the repository mounted read-only at `/src`, the wheels at `/wheels` and a writable `/results`. It does the following:
 1. replaces the image's repositories with the 8.6 BaseOS and AppStream vault URLs, with `gpgcheck=1` against the image's `RPM-GPG-KEY-rockyofficial`;
 2. installs `xorg-x11-server-Xvfb mutter gnome-settings-daemon at-spi2-core at-spi2-atk dbus-x11 gtk2-devel gcc make`, writes a machine ID (`dbus-uuidgen --ensure`), exports `XDG_RUNTIME_DIR` (a private directory under `/tmp`), and logs the distribution, the architecture, glibc and the versions of GTK 2, Mutter and the AT-SPI packages. The vault URLs take the architecture from `uname -m`;
 3. installs the official uv build with its installer (the latest, as CI's `setup-uv` does) and with it:
@@ -147,7 +147,7 @@ Alternative considered: running plain `robot` with `--include platform:rhel8` in
 
 CI job `acceptance-rhel8`:
 - a matrix over `x86_64` (`ubuntu-latest`) and `aarch64` (`ubuntu-24.04-arm`), `needs: [build-wheels, build-wheels-linux]`, no branch or event condition, so it runs on every CI run including pull requests (maintainer's decision);
-- the image `docker.io/rockylinux/rockylinux:8.6` is multi-architecture (`amd64`, `arm64` checked), so the same image name serves both entries;
+- the image `docker.io/library/rockylinux:8.6` lists `amd64` and `arm64/v8`, so the same image name serves both entries. `docker.io/rockylinux/rockylinux:8.6` was the first choice; its manifest lists the ARM image as `armv8`, and Docker on the arm64 runner found no matching manifest (found in the first CI run);
 - steps: checkout, download `wheels-pure-python`, `wheels-linux-<arch>` and `wheels-linux-<arch>-manylinux_2_28` into `wheels/`, then `docker run` the script;
 - on failure it uploads `results/` and the fixture log;
 - the summary file goes to `$GITHUB_STEP_SUMMARY`. `just test-summary` is not used, because its `uv run` would sync the whole project environment on the runner.

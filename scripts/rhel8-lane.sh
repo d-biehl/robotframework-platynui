@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # rhel8-lane.sh — the RHEL 8 acceptance lane, run INSIDE a Rocky Linux 8.6
-# container (docker.io/rockylinux/rockylinux:8.6) of the host's architecture.
+# container (docker.io/library/rockylinux:8.6, the Docker official image) of the
+# host's architecture. Not rockylinux/rockylinux:8.6: that one lists its ARM
+# image under the architecture `armv8`, which Docker does not match on arm64.
 #
 # It proves the manylinux_2_28 wheels (the X11-only build for glibc 2.28 systems)
 # on RHEL 8.6's own packages, the way a user installs them:

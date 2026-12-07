@@ -504,7 +504,7 @@ test-acceptance-rhel8 *ARGS:
         -v "$PWD:/src:ro" -v "$PWD/dist:/wheels:ro" -v "$PWD/results:/results" \
         -e PLATYNUI_BACKEND=headless -e PLATYNUI_RHEL8_RUN_ARGS="{{ ARGS }}" \
         "${owner[@]}" \
-        docker.io/rockylinux/rockylinux:8.6 bash /src/scripts/rhel8-lane.sh
+        docker.io/library/rockylinux:8.6 bash /src/scripts/rhel8-lane.sh
 
 # Run the acceptance lane on the native Windows desktop (UIA + Java providers).
 # No isolated session — the suites launch the apps on the real desktop. Builds
