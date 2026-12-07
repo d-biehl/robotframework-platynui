@@ -85,7 +85,7 @@ Acceptance suites and tests SHALL declare platform-bound behavior via the tag vo
 
 ### Requirement: The RHEL 8 session tail prepares the GTK 2 run
 
-`scripts/platynui-rhel8-session.sh` SHALL enable accessibility, build the GTK 2 fixture, set `GTK_MODULES=gail:atk-bridge`, hand over `PLATYNUI_TEST_APP_GTK2_BIN`, and execute the appended command line in the foreground with stdio passed through and its exit code propagated. It SHALL build nothing with Cargo.
+`scripts/platynui-rhel8-session.sh` SHALL enable accessibility, build the GTK 2 fixture, set `GTK_MODULES=gail:atk-bridge`, start `gsd-xsettings` as a GNOME session does, hand over `PLATYNUI_TEST_APP_GTK2_BIN`, and execute the appended command line in the foreground with stdio passed through and its exit code propagated. It SHALL build nothing with Cargo.
 
 #### Scenario: The RHEL 8 session needs no Rust toolchain
 

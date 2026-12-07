@@ -22,7 +22,7 @@ For each of `platynui-native`, `platynui-cli` and `platynui-inspector` and each 
 
 ### Requirement: The glibc 2.28 variant depends only on the manylinux 2.28 policy
 
-A `manylinux_2_28` wheel SHALL need no shared library beyond those the manylinux 2.28 policy allows, and no glibc symbol newer than 2.28. In particular, it SHALL NOT need `libxkbcommon`. A build of this variant that would need anything else SHALL fail and name the library.
+A `manylinux_2_28` wheel SHALL need no shared library beyond those the manylinux 2.28 policy allows, and no glibc symbol newer than 2.28. In particular, it SHALL NOT need `libxkbcommon`. A build of this variant that would need anything else SHALL fail and name the library, so that CI uploads none of its wheels.
 
 #### Scenario: The wheel passes the manylinux 2.28 audit
 
@@ -34,8 +34,8 @@ A `manylinux_2_28` wheel SHALL need no shared library beyond those the manylinux
 
 - **GIVEN** the glibc 2.28 variant is built while a crate links a library outside the policy, such as `libxkbcommon`
 - **WHEN** the wheel build audits the result
-- **THEN** the build fails with a message naming that library, and no wheel is produced
-- **NOTE** Verified once by hand at implementation, by building the variant with the `wayland` feature enabled.
+- **THEN** the build fails with a non-zero exit code and a message naming that library, and the CI job uploads no artifact
+- **NOTE** Verified once by hand at implementation, by building the variant with the `wayland` feature enabled. maturin still writes the wheel file before it fails, so a local `dist/` can hold it; only the failed exit code is authoritative.
 
 ### Requirement: Installers choose the variant by the target's glibc
 

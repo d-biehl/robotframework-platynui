@@ -25,8 +25,9 @@ See proposal.md for the motivation and `specs/` for the requirements.
 - In a Wayland session the build without Wayland warns "no platform backend can serve this session … backends=["x11"]" and still answers tree queries; this change replaces that with a hard error (D2).
 - `--auditwheel check` on the command line overrides the packages' `auditwheel = "skip"`. A build that links the system's `libxkbcommon` failed with "Your library requires copying the above external libraries".
 
-**Assumed, not yet verified:**
-- Which catalog behaviors GAIL (GTK 2's accessibility bridge) exposes as the blueprint asks, above all the tree and list items and the dialogs' modal state. Tasks 5.2 and 5.3 find out while building the fixture against the real tree.
+**Verified while building the GTK 2 fixture** (details in `apps/test-app-gtk2/README.md`):
+- GAIL keeps collapsed tree rows and closed combo items on the tree, out of view, so the GTK 2 catalog checks `IsInView` for those two tests instead of the nodes appearing; every other canonical test runs unchanged, and no test is skipped.
+- Without `gsd-xsettings`, GTK 2 uses a 250 ms double-click time, shorter than the spacing PlatynUI leaves between two clicks (half its 500 ms default, `crates/runtime/src/pointer.rs:425-427`, since the X11 platform reports no double-click time of its own), so a double-click on a tree row only selects it. A GNOME session on RHEL 8 runs `gsd-xsettings`, which publishes GNOME's 400 ms.
 
 ## Goals / Non-Goals
 
@@ -120,7 +121,8 @@ Alternative considered: the small prototype app. Rejected by the maintainer in f
 2. runs `linux-a11y-enable.sh`;
 3. builds the GTK 2 fixture with `make` into `${TMPDIR:-/tmp}/platynui-test-app-gtk2`;
 4. exports `PLATYNUI_TEST_APP_GTK2_BIN` and `GTK_MODULES=gail:atk-bridge`;
-5. `exec`s the appended command.
+5. starts `/usr/libexec/gsd-xsettings` in the background, as a GNOME session on RHEL 8 does, so GTK 2 gets GNOME's double-click time (found at implementation, see Context); it ends with the X server;
+6. `exec`s the appended command.
 
 Reasoning:
 - **Why not `platynui-robot-session.sh`:** it builds Rust fixtures with Cargo, the container has no Rust, and the lane must test the wheels, not a source build.
@@ -133,10 +135,12 @@ Alternative considered: running plain `robot` with `--include platform:rhel8` in
 `scripts/rhel8-lane.sh` runs inside `docker.io/rockylinux/rockylinux:8.6` with the repository mounted read-only at `/src`, the wheels at `/wheels` and a writable `/results`. It does the following:
 1. replaces the image's repositories with the 8.6 BaseOS and AppStream vault URLs, with `gpgcheck=1` against the image's `RPM-GPG-KEY-rockyofficial`;
 2. installs `xorg-x11-server-Xvfb mutter gnome-settings-daemon at-spi2-core at-spi2-atk dbus-x11 gtk2-devel gcc make`, writes a machine ID (`dbus-uuidgen --ensure`), exports `XDG_RUNTIME_DIR` (a private directory under `/tmp`), and logs the distribution, the architecture, glibc and the versions of GTK 2, Mutter and the AT-SPI packages. The vault URLs take the architecture from `uname -m`;
-3. installs with the `uv` binary mounted from the host (no download script inside the container; the host's uv version is the one CI pins with `setup-uv`):
+3. installs the official uv build with its installer (the latest, as CI's `setup-uv` does) and with it:
    - `uv venv -p 3.12 /opt/venv`;
-   - `uv pip install --no-index --find-links /wheels platynui-native platynui-cli platynui-inspector`, which is where the variant is chosen;
-   - then `uv pip install --find-links /wheels "robotframework-PlatynUI[cli,inspector]" "robotcode[runner]>=2.7.0"`, whose exact pins the first step already satisfies;
+   - `uv pip install --no-index --find-links /wheels --no-deps` of `platynui-native`, `platynui-cli`, `platynui-inspector` and `robotframework-PlatynUI`, all pinned to the version of the newest `manylinux_2_28` `platynui-native` wheel in `/wheels` (so a newer dev version on PyPI stays out); this is where the installer chooses the variant;
+   - then `uv pip install --find-links /wheels "robotframework-PlatynUI[cli,inspector]==<version>" "robotcode[runner]>=2.7.0"` for the dependencies, whose exact pins the first step already satisfies;
+
+   Mounting the host's `uv` was the first plan; it fails where the host's uv is a distribution build that needs a newer glibc (found at implementation: CachyOS's uv needs glibc 2.39). The official build runs on glibc 2.28.
 4. checks the installed `WHEEL` tags (`manylinux_2_28`), the import locations below `/opt/venv` and `platynui-cli --version`;
 5. runs `cd /src && robotcode --profile real-rhel8 run -d /results`, with `PLATYNUI_BACKEND=headless` set by the caller;
 6. writes `robotcode results summary --failed` to `/results/summary.md`.
@@ -144,7 +148,7 @@ Alternative considered: running plain `robot` with `--include platform:rhel8` in
 CI job `acceptance-rhel8`:
 - a matrix over `x86_64` (`ubuntu-latest`) and `aarch64` (`ubuntu-24.04-arm`), `needs: [build-wheels, build-wheels-linux]`, no branch or event condition, so it runs on every CI run including pull requests (maintainer's decision);
 - the image `docker.io/rockylinux/rockylinux:8.6` is multi-architecture (`amd64`, `arm64` checked), so the same image name serves both entries;
-- steps: checkout, `astral-sh/setup-uv`, download `wheels-pure-python`, `wheels-linux-<arch>` and `wheels-linux-<arch>-manylinux_2_28` into `wheels/`, then `docker run` the script;
+- steps: checkout, download `wheels-pure-python`, `wheels-linux-<arch>` and `wheels-linux-<arch>-manylinux_2_28` into `wheels/`, then `docker run` the script;
 - on failure it uploads `results/` and the fixture log;
 - the summary file goes to `$GITHUB_STEP_SUMMARY`. `just test-summary` is not used, because its `uv run` would sync the whole project environment on the runner.
 
