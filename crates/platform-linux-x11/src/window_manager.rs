@@ -16,9 +16,11 @@ use platynui_core::platform::{
 };
 use platynui_core::types::{Point, Rect, Size};
 use platynui_core::ui::{Namespace, UiNode};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
+use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 use tracing::{debug, info, trace, warn};
 use x11rb::connection::Connection;
@@ -177,13 +179,25 @@ fn find_xid_for_pid(
     mode: WindowMode,
 ) -> Result<Window, PlatformError> {
     let atoms = atoms(x11)?;
+    let mut looked_at = LookedAt::default();
     let windows: Vec<Window> = match mode {
-        WindowMode::Managed => get_client_list(&x11.conn, x11.root, atoms.net_client_list)?
-            .into_iter()
-            .filter(|&win| get_window_pid(&x11.conn, win, atoms.net_wm_pid) == Some(pid))
-            .collect(),
+        WindowMode::Managed => {
+            let clients = get_client_list(&x11.conn, x11.root, atoms.net_client_list)?;
+            looked_at.windows = clients.len();
+            clients
+                .into_iter()
+                .filter(|&win| {
+                    let window_pid = get_window_pid(&x11.conn, win, atoms.net_wm_pid);
+                    looked_at.without_pid += usize::from(window_pid.is_none());
+                    window_pid == Some(pid)
+                })
+                .collect()
+        }
         WindowMode::Bare => {
-            application_windows(&root_windows(x11, atoms.net_wm_pid)?, pid).iter().map(|window| window.xid).collect()
+            let children = root_windows(x11, atoms.net_wm_pid)?;
+            looked_at.windows = children.len();
+            looked_at.without_pid = children.iter().filter(|child| child.pid.is_none()).count();
+            application_windows(&children, pid).iter().map(|window| window.xid).collect()
         }
     };
 
@@ -192,16 +206,49 @@ fn find_xid_for_pid(
         let Ok(rect) = visible_window_rect(x11, win, atoms.gtk_frame_extents) else { continue };
         candidates.push(CandidateWindow { xid: win, title: get_window_name(&x11.conn, win, &atoms), rect });
     }
+    decide_window(pid, &candidates, node, looked_at)
+}
 
+/// How many windows a lookup looked at, for its debug record: the window
+/// manager's clients in managed mode, the X server's top-level windows in bare
+/// mode, and how many of them set no `_NET_WM_PID`.
+#[derive(Clone, Copy, Debug, Default)]
+struct LookedAt {
+    windows: usize,
+    without_pid: usize,
+}
+
+/// Decide the node's window among the candidates the lookup gathered. A
+/// failure is returned and recorded at debug only, with what was tried: the
+/// caller decides what it means (spec `diagnostic-logging`, *A failed window
+/// lookup is reported by the layer that decides what it means*).
+fn decide_window(
+    pid: u32,
+    candidates: &[CandidateWindow],
+    node: &WindowHints,
+    looked_at: LookedAt,
+) -> Result<Window, PlatformError> {
     if candidates.is_empty() {
-        warn!(pid, "no X11 window found for PID");
+        debug!(
+            pid,
+            windows = looked_at.windows,
+            without_pid = looked_at.without_pid,
+            "no X11 window found for the process"
+        );
         return Err(PlatformError::OperationFailed {
             operation: "resolve X11 window by PID",
             details: Some(format!("no window found for PID {pid}")),
         });
     }
-    let xid = choose_window(&candidates, node, pid).inspect_err(|_| {
-        warn!(pid, count = candidates.len(), "could not tell the windows of a PID apart");
+    let xid = choose_window(candidates, node, pid).inspect_err(|_| {
+        debug!(
+            pid,
+            candidates = ?candidates.iter().map(|candidate| candidate.xid).collect::<Vec<_>>(),
+            name = ?node.name,
+            size = ?node.size,
+            position = ?node.position,
+            "several X11 windows belong to the process and none matches the element"
+        );
     })?;
     debug!(pid, xid, candidates = candidates.len(), "resolved XID for PID");
     Ok(xid)
@@ -305,10 +352,10 @@ pub enum WindowMode {
 /// The window mode from the window-manager check: managed when an EWMH window
 /// manager answered, bare when the check found none. A check that could not be
 /// made keeps the window-manager path.
-pub(crate) fn window_mode(check: &Result<bool, PlatformError>) -> WindowMode {
-    match check {
-        Ok(false) => WindowMode::Bare,
-        Ok(true) | Err(_) => WindowMode::Managed,
+pub(crate) fn window_mode(finding: &WindowManagerFinding) -> WindowMode {
+    match finding {
+        WindowManagerFinding::Bare(_) => WindowMode::Bare,
+        WindowManagerFinding::Managed { .. } | WindowManagerFinding::Unchecked { .. } => WindowMode::Managed,
     }
 }
 
@@ -595,6 +642,16 @@ fn extract_pid(node: &dyn UiNode) -> Option<u32> {
         }
         current = current.parent()?.upgrade()?;
     }
+}
+
+/// The process ID to look `node`'s window up by: the first positive
+/// `control:ProcessId` on its ancestor chain, which only the application-level
+/// node carries.
+fn pid_to_look_up(node: &dyn UiNode) -> Result<u32, PlatformError> {
+    extract_pid(node).ok_or_else(|| PlatformError::OperationFailed {
+        operation: "resolve X11 window by PID",
+        details: Some("the element's application has no process ID to look its window up by".into()),
+    })
 }
 
 /// What the node tells about its window ([`WindowHints`]): its name, and the
@@ -993,8 +1050,7 @@ impl WindowManager for X11EwmhWindowManager {
     }
 
     fn resolve_window(&self, node: &dyn UiNode) -> Result<WindowId, PlatformError> {
-        let pid = extract_pid(node)
-            .ok_or(PlatformError::OperationFailed { operation: "extract PID from UiNode", details: None })?;
+        let pid = pid_to_look_up(node)?;
         let xid = find_xid_for_pid(&self.conn, pid, &window_hints(node), self.mode)?;
         trace!(pid, xid, "resolved WindowId");
         Ok(WindowId::new(u64::from(xid)))
@@ -1272,18 +1328,85 @@ impl WindowManager for X11EwmhWindowManager {
 //  EWMH WM detection — called from the platform bundle factory
 // ---------------------------------------------------------------------------
 
-/// Check whether an EWMH-compatible window manager is running and log the
-/// result.  Returns `Ok(true)` when a WM was detected, `Ok(false)` when the
-/// check cannot confirm WM presence (non-fatal).
+/// What the EWMH check found on a display. It decides the runtime's window
+/// mode ([`window_mode`]) and is reported once per display
+/// ([`report_window_manager`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum WindowManagerFinding {
+    /// An EWMH window manager answers.
+    Managed {
+        /// Its `_NET_WM_NAME`, or `<unknown>`.
+        wm: String,
+        /// What it advertises of the hints `PlatynUI` uses.
+        hints: Hints,
+    },
+    /// No window manager answers: the runtime works in bare mode.
+    Bare(BareReason),
+    /// The check could not be made; `PlatynUI` assumes a window manager.
+    Unchecked {
+        /// The error that stopped the check.
+        error: String,
+    },
+}
+
+/// What a window manager advertises in `_NET_SUPPORTED` of the hints `PlatynUI`
+/// uses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Hints {
+    /// The hints it does not advertise; empty when it advertises all.
+    Missing(Vec<&'static str>),
+    /// `_NET_SUPPORTED` could not be read, so the hints were not checked.
+    Unreadable {
+        /// The error of the read.
+        error: String,
+    },
+}
+
+/// Why the check found no window manager.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BareReason {
+    /// The root window has no `_NET_SUPPORTING_WM_CHECK`.
+    NoCheckWindow,
+    /// The `_NET_SUPPORTING_WM_CHECK` window does not name itself, as a window
+    /// manager that has gone leaves it behind.
+    InconsistentCheckWindow,
+}
+
+impl BareReason {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::NoCheckWindow => "the root window has no _NET_SUPPORTING_WM_CHECK",
+            Self::InconsistentCheckWindow => "the _NET_SUPPORTING_WM_CHECK window does not name itself",
+        }
+    }
+}
+
+/// The hints `PlatynUI`'s window lookup and window actions use, in the order a
+/// warning names them. `_NET_WM_PID` is not among them: applications set it on
+/// their own windows, and the lookup reads it from there.
+fn missing_hints(supported: &[Atom], atoms: &EwmhAtoms) -> Vec<&'static str> {
+    [
+        ("_NET_CLIENT_LIST", atoms.net_client_list),
+        ("_NET_ACTIVE_WINDOW", atoms.net_active_window),
+        ("_NET_CLOSE_WINDOW", atoms.net_close_window),
+    ]
+    .into_iter()
+    .filter(|(_, atom)| !supported.contains(atom))
+    .map(|(name, _)| name)
+    .collect()
+}
+
+/// Check whether an EWMH window manager runs on the display. Logs nothing:
+/// [`report_window_manager`] reports the finding.
 ///
-/// Called once from [`crate::create_x11_bundle`] on the runtime's connection.
-///
-/// # Errors
-///
-/// Returns [`PlatformError::OperationFailed`] when the EWMH atoms cannot be
-/// interned (or their cache lock is poisoned), or when the root window's
-/// `_NET_SUPPORTING_WM_CHECK` property cannot be requested or read.
-pub fn check_ewmh_wm_support(x11: &X11Connection) -> Result<bool, PlatformError> {
+/// Called once per runtime from [`crate::create_x11_bundle`] on the runtime's
+/// connection. A check that cannot be made is a finding of its own,
+/// [`WindowManagerFinding::Unchecked`].
+pub(crate) fn check_ewmh_wm_support(x11: &X11Connection) -> WindowManagerFinding {
+    check_window_manager(x11).unwrap_or_else(|error| WindowManagerFinding::Unchecked { error: error.to_string() })
+}
+
+fn check_window_manager(x11: &X11Connection) -> Result<WindowManagerFinding, PlatformError> {
     let atoms = atoms(x11)?;
 
     // 1. _NET_SUPPORTING_WM_CHECK on root → child window
@@ -1301,8 +1424,7 @@ pub fn check_ewmh_wm_support(x11: &X11Connection) -> Result<bool, PlatformError>
         })?;
 
     let Some(child_xid) = child_reply.value32().and_then(|mut iter| iter.next()) else {
-        warn!("no EWMH-compatible window manager detected (_NET_SUPPORTING_WM_CHECK missing)");
-        return Ok(false);
+        return Ok(WindowManagerFinding::Bare(BareReason::NoCheckWindow));
     };
 
     // 2. Consistency check: the child window must also point back to itself.
@@ -1313,8 +1435,7 @@ pub fn check_ewmh_wm_support(x11: &X11Connection) -> Result<bool, PlatformError>
         .and_then(|c| c.reply().ok());
     let consistent = verify_reply.and_then(|r| r.value32().and_then(|mut iter| iter.next())) == Some(child_xid);
     if !consistent {
-        warn!(child_xid, "EWMH _NET_SUPPORTING_WM_CHECK consistency check failed");
-        return Ok(false);
+        return Ok(WindowManagerFinding::Bare(BareReason::InconsistentCheckWindow));
     }
 
     // 3. Read WM name from the child window.
@@ -1323,35 +1444,133 @@ pub fn check_ewmh_wm_support(x11: &X11Connection) -> Result<bool, PlatformError>
         .get_property(false, child_xid, atoms.net_wm_name, atoms.utf8_string, 0, 1024)
         .ok()
         .and_then(|c| c.reply().ok());
-    let wm_name = name_reply
+    let wm = name_reply
         .and_then(|r| {
             let bytes = r.value;
             if bytes.is_empty() { None } else { String::from_utf8(bytes).ok() }
         })
         .unwrap_or_else(|| "<unknown>".to_string());
-    tracing::info!(wm = %wm_name, "EWMH window manager detected");
 
-    // 4. Check which atoms are supported.
-    let supported_reply = x11
+    // 4. Check which of the hints PlatynUI uses are advertised. A list that
+    //    cannot be read says nothing about them; an absent or empty one
+    //    advertises none.
+    let supported = x11
         .conn
         .get_property(false, x11.root, atoms.net_supported, AtomEnum::ATOM, 0, u32::MAX)
-        .ok()
-        .and_then(|c| c.reply().ok());
-    let supported_set: Vec<Atom> = supported_reply.and_then(|r| r.value32().map(Iterator::collect)).unwrap_or_default();
+        .map_err(|e| e.to_string())
+        .and_then(|cookie| cookie.reply().map_err(|e| e.to_string()));
+    let hints = match supported {
+        Ok(reply) => {
+            let supported: Vec<Atom> = reply.value32().map(Iterator::collect).unwrap_or_default();
+            Hints::Missing(missing_hints(&supported, &atoms))
+        }
+        Err(error) => Hints::Unreadable { error },
+    };
 
-    let required = [
-        ("_NET_CLIENT_LIST", atoms.net_client_list),
-        ("_NET_ACTIVE_WINDOW", atoms.net_active_window),
-        ("_NET_CLOSE_WINDOW", atoms.net_close_window),
-        ("_NET_WM_PID", atoms.net_wm_pid),
-    ];
-    for (name, atom) in required {
-        if !supported_set.contains(&atom) {
-            warn!(atom_name = name, "EWMH atom not listed in _NET_SUPPORTED — window operations may fail");
+    Ok(WindowManagerFinding::Managed { wm, hints })
+}
+
+/// What a display's report is about, so that each is logged at its level once
+/// per process for each display.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Report {
+    Managed,
+    Bare,
+    MissingHints,
+    Unchecked,
+}
+
+/// The reports already logged at their level, per display. Bounded by the
+/// displays a process connects to, times the kinds of report.
+static REPORTED: OnceLock<Mutex<HashSet<(String, Report)>>> = OnceLock::new();
+
+/// Whether `report` is news for display `disp`: true the first time in this
+/// process.
+fn first_report(disp: &str, report: Report) -> bool {
+    REPORTED
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert((disp.to_owned(), report))
+}
+
+/// Report what the EWMH check found on display `disp`, once per process for
+/// each display (spec `diagnostic-logging`, *An X11 display's window mode is
+/// recorded once, and its window manager findings are warned once*).
+///
+/// The window mode is recorded at info: bare mode is a supported setup, and the
+/// operations only a window manager provides fail by name when they are called.
+/// Missing hints and a check that could not be made are warnings. A later
+/// runtime on the same display records each at debug.
+pub(crate) fn report_window_manager(disp: &str, finding: &WindowManagerFinding) {
+    match finding {
+        WindowManagerFinding::Managed { wm, hints } => {
+            if first_report(disp, Report::Managed) {
+                info!(display = %disp, wm = %wm, "EWMH window manager detected");
+            } else {
+                debug!(display = %disp, wm = %wm, "EWMH window manager detected");
+            }
+            match hints {
+                Hints::Missing(missing) if missing.is_empty() => {}
+                Hints::Missing(missing) => {
+                    let missing = missing.join(", ");
+                    if first_report(disp, Report::MissingHints) {
+                        warn!(
+                            display = %disp,
+                            wm = %wm,
+                            missing = %missing,
+                            "window manager does not advertise EWMH hints that PlatynUI uses; the window operations \
+                             that use them may have no effect"
+                        );
+                    } else {
+                        debug!(
+                            display = %disp,
+                            wm = %wm,
+                            missing = %missing,
+                            "window manager does not advertise EWMH hints that PlatynUI uses"
+                        );
+                    }
+                }
+                Hints::Unreadable { error } => debug!(
+                    display = %disp,
+                    wm = %wm,
+                    error = %error,
+                    "_NET_SUPPORTED cannot be read; the window manager's hints are not checked"
+                ),
+            }
+        }
+        WindowManagerFinding::Bare(reason) => {
+            if first_report(disp, Report::Bare) {
+                info!(
+                    display = %disp,
+                    reason = reason.as_str(),
+                    "no window manager runs on the display; windows are found and operated through the X server"
+                );
+            } else {
+                debug!(
+                    display = %disp,
+                    reason = reason.as_str(),
+                    "no window manager runs on the display; windows are found and operated through the X server"
+                );
+            }
+        }
+        WindowManagerFinding::Unchecked { error } => {
+            if first_report(disp, Report::Unchecked) {
+                warn!(
+                    display = %disp,
+                    error = %error,
+                    "cannot tell whether a window manager runs on the display; PlatynUI assumes one, so window \
+                     operations may fail"
+                );
+            } else {
+                debug!(
+                    display = %disp,
+                    error = %error,
+                    "cannot tell whether a window manager runs on the display; PlatynUI assumes one"
+                );
+            }
         }
     }
-
-    Ok(true)
 }
 
 #[cfg(test)]
@@ -1359,7 +1578,8 @@ mod tests {
     use super::*;
 
     mod process_id {
-        use super::{extract_pid, pid_from_attr};
+        use super::{extract_pid, pid_from_attr, pid_to_look_up};
+        use crate::test_log::{logged, warnings};
         use platynui_core::ui::{Namespace, PatternName, RuntimeId, UiAttribute, UiNode, UiValue};
         use std::sync::{Arc, Weak};
 
@@ -1435,10 +1655,35 @@ mod tests {
             let window = pid_node(Some(UiValue::Integer(0)), Some(&application));
             assert_eq!(extract_pid(window.as_ref()), Some(4711));
         }
+
+        // Spec (`diagnostic-logging`): *An element whose application has no
+        // process ID says so*.
+
+        #[test]
+        fn an_element_whose_application_has_no_process_id_says_so() {
+            let application = pid_node(None, None);
+            let window = pid_node(None, Some(&application));
+            let (result, log) = logged(|| pid_to_look_up(window.as_ref()));
+
+            let error = result.unwrap_err().to_string();
+            assert!(error.contains("the element's application has no process ID to look its window up by"), "{error}");
+            assert!(!error.contains("UiNode"), "the error names no internal type: {error}");
+            assert!(warnings(&log).is_empty(), "{log}");
+        }
+
+        #[test]
+        fn an_element_below_an_application_with_a_process_id_is_looked_up_by_it() {
+            let application = pid_node(Some(UiValue::Integer(4711)), None);
+            let window = pid_node(None, Some(&application));
+            assert_eq!(pid_to_look_up(window.as_ref()).unwrap(), 4711);
+        }
     }
 
     mod window_choice {
-        use super::super::{CandidateWindow, FrameExtents, WindowHints, choose_window, visible_rect};
+        use super::super::{
+            CandidateWindow, FrameExtents, LookedAt, WindowHints, choose_window, decide_window, visible_rect,
+        };
+        use crate::test_log::{at_level, logged, warnings};
         use platynui_core::types::{Point, Rect, Size};
 
         fn candidate(xid: u32, title: &str, rect: Rect) -> CandidateWindow {
@@ -1470,6 +1715,68 @@ mod tests {
         fn without_frame_extents_the_client_rectangle_is_visible() {
             let client = Rect::new(200.0, 100.0, 210.0, 130.0);
             assert_eq!(visible_rect(client, None), client);
+        }
+
+        // Spec (`diagnostic-logging`): *A failed window lookup is reported by
+        // the layer that decides what it means*. The order of the choice is
+        // covered by the tests below.
+
+        fn looked_at() -> LookedAt {
+            LookedAt { windows: 5, without_pid: 2 }
+        }
+
+        #[test]
+        fn a_window_lookup_that_finds_no_window_adds_no_warning() {
+            let node = hints("PlatynUI GTK3 TestApp", None, None);
+            let (results, log) =
+                logged(|| (0..10).map(|_| decide_window(4242, &[], &node, looked_at())).collect::<Vec<_>>());
+
+            for result in &results {
+                let error = result.as_ref().unwrap_err().to_string();
+                assert!(error.contains("no window found for PID 4242"), "{error}");
+            }
+            assert!(warnings(&log).is_empty(), "{log}");
+            assert!(at_level(&log, "ERROR").is_empty(), "{log}");
+            let debug = at_level(&log, "DEBUG");
+            assert_eq!(debug.len(), 10, "one record per lookup: {log}");
+            for expected in ["pid=4242", "windows=5", "without_pid=2", "no X11 window found for the process"] {
+                assert!(debug[0].contains(expected), "the record names `{expected}`: {}", debug[0]);
+            }
+        }
+
+        #[test]
+        fn several_windows_that_match_none_are_named_at_debug() {
+            let windows = vec![
+                candidate(0x40_0001, "PlatynUI GTK3 TestApp", Rect::new(0.0, 0.0, 420.0, 300.0)),
+                candidate(0x40_0002, "dialog-modeless", Rect::new(905.0, 24.0, 420.0, 300.0)),
+            ];
+            let node = hints("", Some(Size::new(420.0, 300.0)), None);
+            let (result, log) = logged(|| decide_window(4242, &windows, &node, looked_at()));
+
+            let error = result.unwrap_err().to_string();
+            assert!(error.contains("2 candidate windows for PID 4242"), "{error}");
+            assert!(error.contains("none singled out"), "{error}");
+            assert!(warnings(&log).is_empty(), "{log}");
+            let debug = at_level(&log, "DEBUG");
+            assert_eq!(debug.len(), 1, "{log}");
+            for expected in [
+                "pid=4242",
+                "candidates=[4194305, 4194306]",
+                "size=Some",
+                "several X11 windows belong to the process and none matches the element",
+            ] {
+                assert!(debug[0].contains(expected), "the record names `{expected}`: {}", debug[0]);
+            }
+        }
+
+        #[test]
+        fn one_candidate_is_taken_without_a_record_above_debug() {
+            let windows = vec![candidate(0x40_0001, "PlatynUI GTK3 TestApp", Rect::new(0.0, 0.0, 900.0, 760.0))];
+            let (result, log) = logged(|| decide_window(4242, &windows, &hints("", None, None), looked_at()));
+
+            assert_eq!(result.unwrap(), 0x40_0001);
+            assert!(warnings(&log).is_empty(), "{log}");
+            assert!(at_level(&log, "INFO").is_empty(), "{log}");
         }
 
         #[test]
@@ -1580,8 +1887,8 @@ mod tests {
 
     mod bare_mode {
         use super::super::{
-            RootWindow, WindowMode, application_windows, check_delete_protocol, focused_top_level, raise_above,
-            screen_coordinates_are_desktop, window_mode,
+            BareReason, Hints, RootWindow, WindowManagerFinding, WindowMode, application_windows,
+            check_delete_protocol, focused_top_level, raise_above, screen_coordinates_are_desktop, window_mode,
         };
         use platynui_core::platform::PlatformError;
 
@@ -1593,8 +1900,10 @@ mod tests {
 
         #[test]
         fn a_runtime_created_after_a_window_manager_started_uses_it() {
-            assert_eq!(window_mode(&Ok(false)), WindowMode::Bare);
-            assert_eq!(window_mode(&Ok(true)), WindowMode::Managed);
+            assert_eq!(window_mode(&WindowManagerFinding::Bare(BareReason::NoCheckWindow)), WindowMode::Bare);
+            assert_eq!(window_mode(&WindowManagerFinding::Bare(BareReason::InconsistentCheckWindow)), WindowMode::Bare);
+            let managed = WindowManagerFinding::Managed { wm: "icewm".into(), hints: Hints::Missing(Vec::new()) };
+            assert_eq!(window_mode(&managed), WindowMode::Managed);
         }
 
         /// Without a window manager a client is not told where its window was
@@ -1607,8 +1916,10 @@ mod tests {
 
         #[test]
         fn a_check_that_cannot_answer_keeps_the_window_manager_path() {
-            let failed =
-                Err(PlatformError::OperationFailed { operation: "read _NET_SUPPORTING_WM_CHECK", details: None });
+            let failed = WindowManagerFinding::Unchecked {
+                error: PlatformError::OperationFailed { operation: "read _NET_SUPPORTING_WM_CHECK", details: None }
+                    .to_string(),
+            };
             assert_eq!(window_mode(&failed), WindowMode::Managed);
         }
 
@@ -1664,6 +1975,137 @@ mod tests {
             assert!(check_delete_protocol(&[0x51, WM_DELETE_WINDOW], WM_DELETE_WINDOW).is_ok());
             let error = check_delete_protocol(&[0x51], WM_DELETE_WINDOW).unwrap_err().to_string();
             assert!(error.contains("WM_DELETE_WINDOW"), "{error}");
+        }
+    }
+
+    mod window_manager_report {
+        use super::super::{BareReason, Hints, WindowManagerFinding, missing_hints, report_window_manager};
+        use super::test_atoms;
+        use crate::test_log::{at_level, logged, warnings};
+
+        // Spec (`diagnostic-logging`): *An X11 display's window mode is
+        // recorded once, and its window manager findings are warned once*.
+        // What was reported is process-wide, so every test uses displays of
+        // its own.
+
+        fn managed(missing: &[&'static str]) -> WindowManagerFinding {
+            WindowManagerFinding::Managed { wm: "icewm".into(), hints: Hints::Missing(missing.to_vec()) }
+        }
+
+        #[test]
+        fn net_wm_pid_is_not_a_window_manager_hint() {
+            let atoms = test_atoms();
+            let supported = [atoms.net_client_list, atoms.net_active_window, atoms.net_close_window];
+            let missing = missing_hints(&supported, &atoms);
+            assert!(missing.is_empty(), "{missing:?}");
+        }
+
+        #[test]
+        fn missing_hints_are_named_in_order() {
+            let atoms = test_atoms();
+            assert_eq!(missing_hints(&[atoms.net_client_list], &atoms), ["_NET_ACTIVE_WINDOW", "_NET_CLOSE_WINDOW"]);
+            assert_eq!(
+                missing_hints(&[], &atoms),
+                ["_NET_CLIENT_LIST", "_NET_ACTIVE_WINDOW", "_NET_CLOSE_WINDOW"],
+                "an empty list misses the three hints and never _NET_WM_PID"
+            );
+        }
+
+        #[test]
+        fn a_display_without_a_window_manager_adds_no_warning() {
+            let finding = WindowManagerFinding::Bare(BareReason::NoCheckWindow);
+            let ((), log) = logged(|| {
+                report_window_manager(":71", &finding);
+                report_window_manager(":71", &finding);
+            });
+
+            assert!(warnings(&log).is_empty(), "{log}");
+            let info = at_level(&log, "INFO");
+            assert_eq!(info.len(), 1, "{log}");
+            for expected in [
+                "display=:71",
+                "the root window has no _NET_SUPPORTING_WM_CHECK",
+                "windows are found and operated through the X server",
+            ] {
+                assert!(info[0].contains(expected), "the record names `{expected}`: {}", info[0]);
+            }
+            let debug = at_level(&log, "DEBUG");
+            assert_eq!(debug.len(), 1, "the second runtime records it at debug: {log}");
+            assert!(debug[0].contains("display=:71"), "{log}");
+        }
+
+        #[test]
+        fn each_display_is_recorded_on_its_own() {
+            let finding = WindowManagerFinding::Bare(BareReason::NoCheckWindow);
+            let ((), log) = logged(|| {
+                report_window_manager(":72", &finding);
+                report_window_manager(":73", &finding);
+            });
+
+            let info = at_level(&log, "INFO");
+            assert_eq!(info.len(), 2, "{log}");
+            assert!(info[0].contains("display=:72") && info[1].contains("display=:73"), "{log}");
+        }
+
+        #[test]
+        fn a_check_that_cannot_be_made_is_warned_about_once() {
+            let finding = WindowManagerFinding::Unchecked {
+                error: "platform operation failed: read _NET_SUPPORTING_WM_CHECK reply".into(),
+            };
+            let ((), log) = logged(|| {
+                report_window_manager(":74", &finding);
+                report_window_manager(":74", &finding);
+            });
+
+            let warnings = warnings(&log);
+            assert_eq!(warnings.len(), 1, "{log}");
+            for expected in ["display=:74", "read _NET_SUPPORTING_WM_CHECK reply", "PlatynUI assumes one"] {
+                assert!(warnings[0].contains(expected), "the warning names `{expected}`: {}", warnings[0]);
+            }
+            assert_eq!(at_level(&log, "DEBUG").len(), 1, "the second runtime records it at debug: {log}");
+        }
+
+        #[test]
+        fn missing_hints_are_one_warning() {
+            let finding = managed(&["_NET_ACTIVE_WINDOW", "_NET_CLOSE_WINDOW"]);
+            let ((), log) = logged(|| {
+                report_window_manager(":75", &finding);
+                report_window_manager(":75", &finding);
+            });
+
+            let warnings = warnings(&log);
+            assert_eq!(warnings.len(), 1, "{log}");
+            for expected in ["display=:75", "wm=icewm", "_NET_ACTIVE_WINDOW, _NET_CLOSE_WINDOW", "may have no effect"] {
+                assert!(warnings[0].contains(expected), "the warning names `{expected}`: {}", warnings[0]);
+            }
+            assert_eq!(at_level(&log, "INFO").len(), 1, "the window manager is recorded once: {log}");
+        }
+
+        #[test]
+        fn a_window_manager_with_every_hint_adds_no_warning() {
+            let ((), log) = logged(|| report_window_manager(":76", &managed(&[])));
+
+            assert!(warnings(&log).is_empty(), "{log}");
+            let info = at_level(&log, "INFO");
+            assert_eq!(info.len(), 1, "{log}");
+            assert!(info[0].contains("EWMH window manager detected") && info[0].contains("wm=icewm"), "{log}");
+        }
+
+        #[test]
+        fn hints_that_cannot_be_read_add_no_warning() {
+            let finding = WindowManagerFinding::Managed {
+                wm: "icewm".into(),
+                hints: Hints::Unreadable { error: "connection reset".into() },
+            };
+            let ((), log) = logged(|| report_window_manager(":77", &finding));
+
+            assert!(warnings(&log).is_empty(), "{log}");
+            let debug = at_level(&log, "DEBUG");
+            assert_eq!(debug.len(), 1, "{log}");
+            assert!(
+                debug[0].contains("_NET_SUPPORTED cannot be read") && debug[0].contains("connection reset"),
+                "{log}"
+            );
         }
     }
 

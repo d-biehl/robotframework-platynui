@@ -13,9 +13,11 @@
 //! torn-down global cell.
 //!
 //! [`create_x11_bundle`] probes the required extensions eagerly (fail-fast):
-//! XTEST (critical, hard error if absent), RANDR and an EWMH window manager
-//! (optional, graceful degradation). This surfaces configuration issues at
-//! bundle construction rather than lazily when a device is first used.
+//! XTEST (critical, hard error if absent) and RANDR (optional, graceful
+//! degradation). It also checks for an EWMH window manager, which decides the
+//! runtime's window mode: managed through the window manager, or bare through
+//! the X server. This surfaces configuration issues at bundle construction
+//! rather than lazily when a device is first used.
 //!
 //! **`XInitThreads` is NOT needed.** This crate uses `x11rb::RustConnection`
 //! (pure Rust, no libX11 C bindings); `RustConnection` is `Send + Sync` and
@@ -32,6 +34,8 @@ pub mod keyboard;
 pub mod pointer;
 #[cfg(target_os = "linux")]
 pub mod screenshot;
+#[cfg(all(test, target_os = "linux"))]
+mod test_log;
 #[cfg(target_os = "linux")]
 pub mod window_manager;
 #[cfg(target_os = "linux")]
@@ -57,8 +61,9 @@ use tracing_subscriber as _;
 ///
 /// Returns [`PlatformError`](platynui_core::platform::PlatformError) if the
 /// display cannot be resolved or connected, or if the critical XTEST extension
-/// is unavailable. Missing RANDR or EWMH support only degrades gracefully (a
-/// warning), it does not fail the build.
+/// is unavailable. Missing RANDR support only degrades gracefully (a warning),
+/// and a display without an EWMH window manager runs in bare mode; neither
+/// fails the build.
 #[cfg(target_os = "linux")]
 pub fn create_x11_bundle(
     config: &platynui_core::config::RuntimeConfig,
@@ -102,14 +107,10 @@ pub fn create_x11_bundle(
         warn!("RANDR extension not available — monitor enumeration will fall back to root window geometry");
     }
 
-    // --- EWMH window manager (optional, graceful degradation) ---
-    let window_manager_check = crate::window_manager::check_ewmh_wm_support(&conn);
-    match &window_manager_check {
-        Ok(true) => debug!("EWMH window manager support confirmed"),
-        Ok(false) => warn!("EWMH window manager not detected — window management operations may be limited"),
-        Err(e) => warn!("EWMH WM detection failed: {e}"),
-    }
-    let window_mode = crate::window_manager::window_mode(&window_manager_check);
+    // --- EWMH window manager: decides the window mode, reported once per display ---
+    let window_manager_finding = crate::window_manager::check_ewmh_wm_support(&conn);
+    crate::window_manager::report_window_manager(&disp, &window_manager_finding);
+    let window_mode = crate::window_manager::window_mode(&window_manager_finding);
 
     // Build the six devices sharing the one connection; highlight owns its own
     // overlay thread (with a separate connection) bound to the same display.
