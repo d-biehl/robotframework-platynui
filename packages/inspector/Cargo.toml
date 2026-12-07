@@ -6,8 +6,13 @@ license = "Apache-2.0"
 description = "Inspector application for PlatynUI"
 repository = "https://github.com/imbus/robotframework-PlatynUI"
 
+[features]
+default = ["wayland"]
+# Passed through to platynui-inspector; the manylinux_2_28 wheel is built without it.
+wayland = ["platynui-inspector/wayland"]
+
 [dependencies]
-platynui-inspector = { path = "../../apps/inspector" }
+platynui-inspector = { path = "../../apps/inspector", default-features = false }
 
 [[bin]]
 name = "platynui-inspector"

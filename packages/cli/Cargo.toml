@@ -6,8 +6,13 @@ license = "Apache-2.0"
 description = "CLI application for PlatynUI"
 repository = "https://github.com/imbus/robotframework-PlatynUI"
 
+[features]
+default = ["wayland"]
+# Passed through to platynui-cli; the manylinux_2_28 wheel is built without it.
+wayland = ["platynui-cli/wayland"]
+
 [dependencies]
-platynui-cli = { path = "../../crates/cli" }
+platynui-cli = { path = "../../crates/cli", default-features = false }
 
 [[bin]]
 name = "platynui-cli"

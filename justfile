@@ -202,8 +202,23 @@ fmt-check:
     cargo fmt --all -- --check
 
 # Run clippy with strict warnings
-clippy:
+clippy: _clippy-without-wayland
     cargo clippy --workspace --all-targets -- -D warnings
+
+# The manylinux_2_28 wheels build the Linux platform without its default `wayland`
+# feature. platynui-platform-linux is the only crate with code under that feature,
+# so lint and test it in that form too; its dependents only forward the feature.
+[linux]
+_clippy-without-wayland:
+    cargo clippy -p platynui-platform-linux --no-default-features --all-targets -- -D warnings
+
+[windows]
+_clippy-without-wayland:
+    @Write-Output "The wayland feature is Linux-only; nothing to lint."
+
+[macos]
+_clippy-without-wayland:
+    @echo "The wayland feature is Linux-only; nothing to lint."
 
 # Type-check Windows-relevant Rust crates for Windows from Linux
 [linux]
@@ -294,8 +309,21 @@ hooks-uninstall:
 # ─── Test ───────────────────────────────────────────────────────────────────────
 
 # Run all Rust tests
-test:
+test: _test-without-wayland
     cargo nextest run --workspace --no-fail-fast
+
+# See _clippy-without-wayland.
+[linux]
+_test-without-wayland:
+    cargo nextest run -p platynui-platform-linux --no-default-features --no-fail-fast
+
+[windows]
+_test-without-wayland:
+    @Write-Output "The wayland feature is Linux-only; nothing to test."
+
+[macos]
+_test-without-wayland:
+    @echo "The wayland feature is Linux-only; nothing to test."
 
 # Run tests for a specific crate
 test-crate crate:

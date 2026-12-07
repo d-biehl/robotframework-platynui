@@ -11,10 +11,17 @@ authors.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["wayland"]
+# The Wayland backend. Builds without it (the manylinux_2_28 wheels for glibc
+# 2.28 systems such as RHEL 8) leave out platform-linux-wayland and with it
+# libxkbcommon, and refuse Wayland sessions with an X11-only error.
+wayland = ["dep:platynui-platform-linux-wayland"]
+
 [target.'cfg(target_os = "linux")'.dependencies]
 platynui-core = { path = "../core" }
 platynui-platform-linux-x11 = { path = "../platform-linux-x11" }
-platynui-platform-linux-wayland = { path = "../platform-linux-wayland" }
+platynui-platform-linux-wayland = { path = "../platform-linux-wayland", optional = true }
 inventory = "0.3"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 

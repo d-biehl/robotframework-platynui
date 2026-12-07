@@ -18,6 +18,10 @@ The mediator crate sits between consumers (CLI, Inspector, Python bindings) and 
 
 4. **Single selection point** — The mediator is the only place the X11-vs-Wayland choice is made. Consumers never see the sub-platform crates in the registry, and each sub-crate stays a standalone implementation.
 
+5. **Wayland is a build feature, on by default** — The Wayland sub-platform sits behind the `wayland` Cargo feature of `platynui-platform-linux`. `platynui_native`, `platynui-cli` and `platynui-inspector` forward the same feature, so every default build has both backends. The Wayland sub-platform is the only Linux code that needs `libxkbcommon`, and it needs version 1.0 or later. Leaving the feature out (`--no-default-features`) therefore removes the last shared library outside the manylinux policy. That is how the `manylinux_2_28` wheels are built, which install on glibc 2.28 systems such as RHEL 8, whose `libxkbcommon` 0.9 is too old. Those systems gain little from Wayland anyway: RHEL 8's GNOME 3.32 offers no input path for it ([`platform-linux-wayland.md`](platform-linux-wayland.md) §4.3).
+
+   A build without the feature does not simply forget Wayland. It registers a `wayland` factory that claims the same sessions as the real one — a configured `wayland` backend, or a detected Wayland session — and refuses to build a bundle. Its error is `UnsupportedPlatform` with an explanation: this build supports X11 sessions only, so log in to an X11 session (on RHEL 8, "GNOME on Xorg"). The runtime then does not start, and the CLI, the Inspector and the Robot Framework library report that message, instead of running without pointer and keyboard. The one way around it is explicit: with `platform.backend` set to `x11`, the X11 backend serves a Wayland session that also offers an X display, which reaches X11 applications running under XWayland.
+
 ### Session Detection (`session.rs`)
 
 ```
@@ -58,7 +62,7 @@ impl PlatformFactory for X11Factory {
 }
 ```
 
-The Wayland factory is identical but for its id, its session match, and `create_wayland_bundle`. `crates/platform-linux` is authoritative for the exact selection.
+The Wayland factory is identical but for its id, its session match, and `create_wayland_bundle`; without the `wayland` feature its `create` refuses instead (design decision 5). `crates/platform-linux` is authoritative for the exact selection.
 
 ### Crate Dependencies
 
@@ -66,7 +70,7 @@ The Wayland factory is identical but for its id, its session match, and `create_
 platynui-platform-linux
 ├── platynui-core                   (platform traits)
 ├── platynui-platform-linux-x11     (X11 sub-platform, library)
-├── platynui-platform-linux-wayland (Wayland sub-platform, library)
+├── platynui-platform-linux-wayland (Wayland sub-platform, library; only with the default `wayland` feature)
 ├── inventory                       (self-registration)
 └── tracing                         (diagnostics)
 ```

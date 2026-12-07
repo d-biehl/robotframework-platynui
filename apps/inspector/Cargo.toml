@@ -10,7 +10,11 @@ authors.workspace = true
 license.workspace = true
 
 [features]
-default = []
+default = ["wayland"]
+# The Linux Wayland backend; leaving it out drops libxkbcommon (see
+# crates/platform-linux/Cargo.toml). The manylinux_2_28 wheels are built
+# without default features.
+wayland = ["platynui-platform-linux/wayland"]
 mock-provider = [
     "platynui-runtime/mock-provider",
     "dep:platynui-provider-mock",
@@ -61,7 +65,7 @@ winreg = "0.56"
 windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_Foundation"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-platynui-platform-linux = { path = "../../crates/platform-linux" }
+platynui-platform-linux = { path = "../../crates/platform-linux", default-features = false }
 platynui-provider-atspi = { path = "../../crates/provider-atspi" }
 # System color-scheme detection via the XDG Desktop Portal (already in the
 # dependency tree at this version through the AT-SPI stack).
