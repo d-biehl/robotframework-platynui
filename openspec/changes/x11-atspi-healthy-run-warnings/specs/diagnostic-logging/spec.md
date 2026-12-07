@@ -53,26 +53,26 @@ Only the layer that decides what the failure means SHALL report it, each in its 
 - a window action fails with the error;
 - the AT-SPI provider's window-state attributes read `False` and record the failure at debug level (*An AT-SPI window-state read that falls back to False is traceable*).
 
-On X11, the error SHALL say why no window was found:
+On X11, in managed and in bare mode, the error SHALL say why no window was found:
 
-- the element's process has no managed window;
-- several managed windows belong to the process and none matches the element;
+- no window of the element's process was found;
+- several windows belong to the process and none matches the element;
 - or the element's application has no process ID to look its window up by.
 
 The error SHALL NOT name internal types.
 
 #### Scenario: A window lookup that finds no window adds no warning
 
-- **GIVEN** an X11 session, and an accessible top-level window whose process has no window in the window manager's client list
+- **GIVEN** an X11 session, and an accessible top-level window whose process has no window that the X11 window manager can find: no client in the window manager's client list in managed mode, no top-level window of the X server in bare mode
 - **WHEN** its window is looked up ten times, as polling its `@IsActive` does
 - **THEN** every lookup SHALL fail with an error that names the process ID and says that no window belongs to it
 - **AND** the log SHALL contain no warning or error from the lookups
 - **AND** it SHALL contain one debug record per lookup, naming the process ID
-- **NOTE** Unit test of the X11 lookup, with the managed windows passed in. That no lane fixture produces such a warning is checked after each Linux lane.
+- **NOTE** Unit test of the X11 lookup, with the candidate windows passed in. That no lane fixture produces such a warning is checked after each Linux lane.
 
 #### Scenario: Several windows that match none are named at debug
 
-- **GIVEN** an X11 process with two managed windows, and an accessible top-level window of that process that matches neither of them by geometry or by name
+- **GIVEN** an X11 process with two windows, and an accessible top-level window of that process that matches neither of them by title, size or position
 - **WHEN** its window is looked up
 - **THEN** the lookup SHALL fail with an error saying that none of the process's windows matches the element
 - **AND** a debug record SHALL name the process ID and both candidate windows
@@ -134,39 +134,44 @@ A window manager that reports window management as an unavailable capability giv
 - **THEN** no record SHALL be logged for them
 - **NOTE** Unit test with a stub window manager.
 
-### Requirement: An X11 display's window manager support is reported once
+### Requirement: An X11 display's window mode is recorded once, and its window manager findings are warned once
 
-When a runtime is created on an X11 display, PlatynUI SHALL check two things: whether an EWMH window manager runs there, and whether it advertises the hints that PlatynUI's window lookup and window actions use (`_NET_CLIENT_LIST`, `_NET_ACTIVE_WINDOW` and `_NET_CLOSE_WINDOW`). It SHALL report two findings. Each is one warning that names the display and states the consequence:
+When a runtime is created on an X11 display, PlatynUI SHALL check whether an EWMH window manager runs there. The check decides the runtime's window mode: managed when a window manager answers, bare when none does. In managed mode, PlatynUI SHALL also check whether the window manager advertises the hints that PlatynUI's window lookup and window actions use (`_NET_CLIENT_LIST`, `_NET_ACTIVE_WINDOW` and `_NET_CLOSE_WINDOW`).
 
-- **No usable EWMH window manager.** None runs, its `_NET_SUPPORTING_WM_CHECK` window is inconsistent, or the check itself fails. The warning SHALL say which of these it is, and that windows cannot be looked up, so window actions and window state do not work.
-- **Missing hints.** The window manager does not advertise some of these hints. One warning SHALL name the window manager and every missing hint, and say that the window operations that use them may have no effect.
+PlatynUI SHALL record the outcome as follows:
 
-Each finding SHALL be warned about at most once per process for each display. A later runtime on the same display SHALL record it at debug level.
+- **The window mode** SHALL be recorded at info level, naming the display. In managed mode the record SHALL name the window manager. In bare mode it SHALL name the reason (none runs, or its `_NET_SUPPORTING_WM_CHECK` window is inconsistent) and say that windows are found and operated through the X server. Bare mode is a supported setup and SHALL NOT be warned about: the operations that only a window manager provides fail with their own error when they are called (*A capability that is not there says so once*).
+- **Missing hints** SHALL be one warning that names the display, the window manager and every missing hint, and says that the window operations that use them may have no effect.
+- **A check that cannot be made** SHALL be one warning that names the display and the error, and says that PlatynUI assumes a window manager, so window operations may fail.
+
+Each record SHALL be logged at its level at most once per process for each display. A later runtime on the same display SHALL record it at debug level.
 
 `_NET_WM_PID` is a property that applications set on their own windows, not a window-manager hint. A property of that kind SHALL NOT be reported as missing.
 
 A window manager that advertises all of these hints SHALL produce no warning.
 
-#### Scenario: A display without a window manager is reported once
+#### Scenario: A display without a window manager adds no warning
 
 - **GIVEN** an X11 display on which no EWMH window manager runs
 - **WHEN** two runtimes are created on it, one after the other
-- **THEN** exactly one warning SHALL name the display and say that windows cannot be looked up, so window actions and window state do not work
-- **AND** the second runtime SHALL record the finding at debug level
-- **NOTE** Unit test of the report with the finding passed in, and a check by hand on a bare Xvfb without a window manager.
+- **THEN** no warning SHALL be logged about the window manager
+- **AND** one info record SHALL name the display and say that windows are found and operated through the X server
+- **AND** the second runtime SHALL record the window mode at debug level
+- **NOTE** Unit test of the report with the finding passed in, and the bare X11 lane, which creates one runtime per suite on one display in one process.
 
-#### Scenario: Each display is reported on its own
+#### Scenario: Each display is recorded on its own
 
 - **GIVEN** two X11 displays, neither with an EWMH window manager
 - **WHEN** a runtime is created on each
-- **THEN** each display SHALL get its own warning
+- **THEN** each display SHALL get its own info record
 - **NOTE** Unit test.
 
-#### Scenario: A check that fails is the same finding
+#### Scenario: A check that cannot be made is warned about once
 
 - **GIVEN** an X11 display on which the window manager check fails with an error
-- **WHEN** a runtime is created on it, and a later runtime finds no window manager there
-- **THEN** exactly one warning SHALL be logged, naming the display and the error
+- **WHEN** two runtimes are created on it, one after the other
+- **THEN** exactly one warning SHALL be logged, naming the display and the error, and saying that a window manager is assumed
+- **AND** the second runtime SHALL record the finding at debug level
 - **NOTE** Unit test.
 
 #### Scenario: `_NET_WM_PID` is not a window-manager hint
