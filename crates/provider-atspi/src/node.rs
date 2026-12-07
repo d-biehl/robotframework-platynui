@@ -16,7 +16,7 @@ use atspi_proxies::table::TableProxy;
 use atspi_proxies::table_cell::TableCellProxy;
 use atspi_proxies::text::TextProxy;
 use atspi_proxies::value::ValueProxy;
-use platynui_core::platform::{PopupGeometry, WindowGeometry, WindowId, WindowState};
+use platynui_core::platform::{PopupGeometry, WindowGeometry, WindowId, WindowManager, WindowState};
 use platynui_core::types::{Point, Rect, Size};
 use platynui_core::ui::attribute_names::{
     activation_target, application, common, element, focusable, maximizable, minimizable, text_content,
@@ -34,7 +34,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
-use tracing::{debug, trace, warn};
+use tracing::{debug, trace};
 use zbus::proxy::CacheProperties;
 
 use crate::clearable_cell::ClearableCell;
@@ -44,6 +44,7 @@ use crate::extents::{
 };
 use crate::popups::{PopupRegistry, popup_is_live};
 use crate::timeout::{AppTimeouts, TIMEOUT_CALL, block_on_timeout_call, block_on_timeout_unlatched};
+use crate::window_state;
 
 const NULL_PATH: &str = "/org/a11y/atspi/accessible/null";
 const ALT_NULL_PATH: &str = "/org/a11y/atspi/null";
@@ -107,6 +108,10 @@ pub struct AtspiNode {
     /// Whether the node reports the AT-SPI popup layer (see
     /// [`AtspiNode::is_on_popup_layer`]).
     on_popup_layer: ClearableCell<bool>,
+    /// Whether the node, directly under its application, matches a popup the
+    /// platform lists for its process (see
+    /// [`AtspiNode::is_listed_popup_under_application`]).
+    listed_popup_under_application: ClearableCell<bool>,
     /// Registry of event-discovered transient popups (see `popups.rs`),
     /// consulted during [`UiNode::children`] to graft popups under their owner.
     /// `None` when popup surfacing is disabled; propagated to every descendant
@@ -179,6 +184,7 @@ impl AtspiNode {
             cached_name: ClearableCell::new(),
             cached_child_count: ClearableCell::new(),
             on_popup_layer: ClearableCell::new(),
+            listed_popup_under_application: ClearableCell::new(),
             process_identity: Arc::new(OnceLock::new()),
         });
         let arc: Arc<dyn UiNode> = node.clone();
@@ -281,12 +287,16 @@ impl AtspiNode {
     /// top-level window — not to any embedded `Frame`/`Window`/`Dialog`.
     ///
     /// The parent check is cached at construction time (see [`Self::new`]), so
-    /// asking costs no parent lookup and no D-Bus role read.
+    /// asking costs no parent lookup, and a node below the top level no D-Bus
+    /// read at all. A node under its application reads its role and, once,
+    /// whether the platform lists it as a popup.
     ///
-    /// Transient popups (a context menu's `PopupMenu`, `Menu`, `ToolTip`) hang
-    /// directly under the application exactly like real top-levels do — Qt
-    /// attaches them there (surfaced via popups.rs) — but they are
-    /// override-redirect windows the window manager does not manage. Treating
+    /// Transient popups (a context menu's `PopupMenu`, `Menu`, `ToolTip`, or a
+    /// node the platform lists as a popup, see [`Self::is_transient_popup`])
+    /// hang directly under the application exactly like real top-levels do —
+    /// Qt attaches them there (surfaced via popups.rs), GTK 3 lists its
+    /// context-menu window there — but they are override-redirect windows the
+    /// window manager does not manage. Treating
     /// them as window surfaces mis-resolves them to the app's *managed* window:
     /// their bounds (and, via the parent chain, every menu item's bounds) get
     /// computed from that other window's origin, and window patterns would let
@@ -296,13 +306,37 @@ impl AtspiNode {
         self.parent_is_application && !self.is_transient_popup()
     }
 
-    /// Returns `true` if this node is a grafted transient popup: a
-    /// popup-class accessible hanging directly under an application-level node
-    /// (the shape popups.rs surfaces for Qt-style event-driven popups).
-    /// These are exactly the nodes whose bounds may come from the window
-    /// manager's popup-geometry query instead of toolkit extents.
+    /// Returns `true` if this node is a transient popup hanging directly under
+    /// an application-level node: a popup-class accessible (the shape
+    /// popups.rs surfaces for Qt-style event-driven popups), or a node whose
+    /// size matches a popup the platform lists for its process, whatever its
+    /// role (GTK 3 exposes an open context menu as a `Window` there). These are
+    /// exactly the nodes whose bounds come from the platform's popup list
+    /// instead of the window manager's window geometry.
     fn is_transient_popup(&self) -> bool {
-        self.parent_is_application && matches!(self.role(), "PopupMenu" | "Menu" | "ToolTip")
+        self.parent_is_application
+            && (matches!(self.role(), "PopupMenu" | "Menu" | "ToolTip") || self.is_listed_popup_under_application())
+    }
+
+    /// Whether this node, directly under its application, matches a popup the
+    /// platform lists for its process, by its own size (spec
+    /// `atspi-element-geometry`, *A popup is placed where the platform shows
+    /// it*). Read once and kept until the node is invalidated. The popup list
+    /// is read at most once per query and process, through geometry sources
+    /// that do not depend on this node's classification, which this decides.
+    fn is_listed_popup_under_application(&self) -> bool {
+        self.listed_popup_under_application.get_or_init(|| {
+            let sources = LazyNodeData::new(
+                self.conn.clone(),
+                self.obj.clone(),
+                self.self_weak.get().cloned(),
+                false,
+                false,
+                self.window_manager.clone(),
+                Arc::clone(&self.timeouts),
+            );
+            listed_popups(&sources).is_some_and(|popups| extents::matches_listed_popup(&sources, &popups))
+        })
     }
 
     /// Whether this node reports the AT-SPI popup layer, as GTK 4's popovers
@@ -477,14 +511,7 @@ impl UiNode for AtspiNode {
             elapsed_ms,
             "children: fetched child list",
         );
-        if get_children_elapsed.as_millis() > 1000 {
-            warn!(
-                bus = %parent_bus,
-                path = %parent_path,
-                elapsed_ms,
-                "children: SLOW get_children (>1000ms)",
-            );
-        }
+        self.timeouts.measured(&parent_bus, "Accessible.GetChildren", get_children_elapsed);
 
         let parent = self.self_weak.get().and_then(std::sync::Weak::upgrade);
         let conn = self.conn.clone();
@@ -606,6 +633,7 @@ impl UiNode for AtspiNode {
         self.cached_name.clear();
         self.cached_child_count.clear();
         self.on_popup_layer.clear();
+        self.listed_popup_under_application.clear();
     }
 
     fn as_any(&self) -> Option<&dyn std::any::Any> {
@@ -1727,12 +1755,21 @@ impl LazyNodeData {
         crate::identity::peer_of(self.conn.connection(), bus_name).number
     }
 
-    /// Resolve the window manager and window ID for this node.
-    fn resolve_window(&self) -> Option<(InjectedWindowManager, WindowId)> {
+    /// Run `read` with the window manager, this top-level node and how the
+    /// records name it; `None` without a window manager or a living node.
+    fn with_window_manager<R>(
+        &self,
+        read: impl FnOnce(&dyn WindowManager, &dyn UiNode, &window_state::Subject<'_>) -> R,
+    ) -> Option<R> {
         let node = self.owner.as_ref()?.upgrade()?;
-        let wm = self.window_manager.clone()?;
-        let wid = wm.resolve_window(node.as_ref()).ok()?;
-        Some((wm, wid))
+        let window_manager = self.window_manager.as_ref()?;
+        let describe = || ExtentSources::describe(self);
+        let subject = window_state::Subject {
+            bus_name: self.obj.name_as_str().unwrap_or("<unknown>"),
+            path: self.obj.path_as_str(),
+            describe: &describe,
+        };
+        Some(read(&**window_manager, node.as_ref(), &subject))
     }
 
     /// Resolve the toolkit identifier for the application owning this node.
@@ -1752,21 +1789,18 @@ impl LazyNodeData {
         self.description.get_or_init(|| resolve_description(&self.conn, &self.timeouts, &self.obj)).as_deref()
     }
 
-    /// Check if this window is the currently active (foreground) window via
-    /// the registered window manager.  Returns `None` when the
-    /// window ID cannot be resolved (e.g. no provider registered, or the node
-    /// is not a top-level window).
-    fn resolve_is_active_window(&self) -> Option<bool> {
-        let (wm, wid) = self.resolve_window()?;
-        wm.is_active(wid).ok()
+    /// Whether this window is the active (foreground) window, as the
+    /// window manager reports it. `false` without a window manager, or when it
+    /// cannot find the window or say (see [`window_state`]).
+    fn resolve_is_active_window(&self) -> bool {
+        self.with_window_manager(window_state::is_active).unwrap_or(false)
     }
 
-    /// Read this window's minimized/maximized/topmost state from the registered
-    /// window manager. Returns `None` when the window cannot be resolved or
-    /// the window manager cannot report its state.
+    /// This window's minimized/maximized/topmost state, as the window manager
+    /// reports it. `None` without a window manager, or when it cannot find the
+    /// window or report its state (see [`window_state`]).
     fn resolve_window_state(&self) -> Option<WindowState> {
-        let (wm, wid) = self.resolve_window()?;
-        wm.state(wid).inspect_err(|err| debug!(%err, window = %wid, "window state unavailable")).ok()
+        self.with_window_manager(window_state::state).flatten()
     }
 }
 
@@ -2011,10 +2045,7 @@ impl UiAttribute for LazyStdAttr {
                 }
                 supported_patterns_value(&patterns)
             }
-            StdAttrKind::IsActive => {
-                let active = self.ctx.resolve_is_active_window().unwrap_or(false);
-                UiValue::from(active)
-            }
+            StdAttrKind::IsActive => UiValue::from(self.ctx.resolve_is_active_window()),
             StdAttrKind::IsModal => {
                 let modal = self.ctx.resolve_state().is_some_and(|s| s.contains(State::Modal));
                 UiValue::from(modal)

@@ -19,7 +19,10 @@ mod pidns_harness;
 mod popups;
 #[cfg(test)]
 mod test_log;
+#[cfg(test)]
+mod test_support;
 mod timeout;
+mod window_state;
 
 use crate::clearable_cell::ClearableCell;
 use crate::connection::connect_a11y_bus_with;
@@ -342,9 +345,7 @@ impl UiTreeProvider for AtspiProvider {
                 elapsed_ms,
                 "get_nodes: resolved app",
             );
-            if elapsed.as_millis() > 1000 {
-                debug!(bus_name = %app_bus, elapsed_ms, "application resolution was slow");
-            }
+            timeouts.measured(&app_bus, "resolve application", elapsed);
 
             Some(node as Arc<dyn UiNode>)
         })))

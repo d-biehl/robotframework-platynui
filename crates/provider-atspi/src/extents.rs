@@ -276,6 +276,15 @@ pub(crate) fn listed_popup_reference(
     match_listed(node, reads_window_coordinates(node), popups, parent_depth)?.reference
 }
 
+/// Whether `node` matches one of the listed `popups` by its own size, as a
+/// popup is placed ([`match_listed`]). A node directly under its application
+/// that matches is a popup, not a window (spec `atspi-element-geometry`, *A
+/// popup is placed where the platform shows it*): GTK 3 exposes an open context
+/// menu that way, in a role that does not say so.
+pub(crate) fn matches_listed_popup(node: &impl ExtentSources, popups: &[PopupGeometry]) -> bool {
+    match_listed(node, reads_window_coordinates(node), popups, 0).is_some()
+}
+
 /// A reference window's own bounds and what it places its descendants from.
 struct OwnPlacement {
     bounds: Option<Rect>,
@@ -444,10 +453,10 @@ fn place_in_window(node: &impl ExtentSources, window_coordinates: bool, referenc
 mod tests {
     use super::*;
     use crate::test_log::{at_level, logged, warnings};
+    use crate::test_support::StubNode;
     use platynui_core::types::Size;
-    use platynui_core::ui::{Namespace, PatternName, RuntimeId, UiAttribute};
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{LazyLock, Mutex, Weak};
 
     // A node's toolkit extents need the accessibility bus, so these tests drive
     // the composition through its geometry sources: a node answers its own
@@ -536,39 +545,6 @@ mod tests {
         fn resize(&self, _id: WindowId, _size: Size) -> Result<(), PlatformError> {
             unreachable!()
         }
-    }
-
-    /// What the window manager is handed to look the window up.
-    struct StubNode;
-
-    static STUB_RUNTIME_ID: LazyLock<RuntimeId> = LazyLock::new(|| RuntimeId::from("stub"));
-
-    impl UiNode for StubNode {
-        fn namespace(&self) -> Namespace {
-            Namespace::Control
-        }
-        fn role(&self) -> &'static str {
-            "Frame"
-        }
-        fn name(&self) -> String {
-            "Sidecar App".into()
-        }
-        fn runtime_id(&self) -> &RuntimeId {
-            &STUB_RUNTIME_ID
-        }
-        fn parent(&self) -> Option<Weak<dyn UiNode>> {
-            None
-        }
-        fn children(&self) -> Box<dyn Iterator<Item = Arc<dyn UiNode>> + Send + 'static> {
-            Box::new(std::iter::empty())
-        }
-        fn attributes(&self) -> Box<dyn Iterator<Item = Arc<dyn UiAttribute>> + Send + 'static> {
-            Box::new(std::iter::empty())
-        }
-        fn supported_patterns(&self) -> Vec<PatternName> {
-            Vec::new()
-        }
-        fn invalidate(&self) {}
     }
 
     /// A node as the composition sees it. Every source answers directly.
@@ -810,6 +786,47 @@ mod tests {
         assert_eq!(bounds, [Some(Rect::new(20.0, 70.0, 80.0, 24.0)), Some(listed.bounds)]);
         assert!(!stub.asked.load(Ordering::SeqCst), "neither asks the window manager for a window");
         assert!(warnings(&log).is_empty(), "{log}");
+    }
+
+    // --- *A popup is placed where the platform shows it*: under its application ---
+
+    /// A node directly under its application as the provider classifies it: a
+    /// popup when it matches a listed popup of its process, a top-level window
+    /// otherwise.
+    fn under_application(node: Node) -> Node {
+        let listed = node.popups.as_deref().is_some_and(|popups| matches_listed_popup(&node, popups));
+        Node { top_level: !listed, popup: listed, ..node }
+    }
+
+    /// The numbers are GTK 3's context menu on the X11 lane, which GTK 3
+    /// exposes as a `Window` named `""` directly under the application.
+    #[test]
+    fn a_node_under_its_application_that_matches_a_listed_popup_is_placed_from_the_list() {
+        let (stub, wm) = StubWindowManager::injected(Failing::Lookup);
+        let listed = PopupGeometry::from_bounds(Rect::new(102.0, 416.0, 146.0, 108.0));
+        let menu = Node {
+            screen: Some(Rect::new(102.0, 416.0, 146.0, 108.0)),
+            popups: Some(vec![listed]),
+            ..Node::top_level("/org/a11y/atspi/accessible/72", &wm)
+        };
+        let (bounds, log) = logged(|| resolve_bounds(&under_application(menu)));
+
+        assert_eq!(bounds, Some(listed.bounds));
+        assert!(!stub.asked.load(Ordering::SeqCst), "the window manager is not asked for a popup");
+        assert!(warnings(&log).is_empty(), "{log}");
+    }
+
+    #[test]
+    fn a_window_under_its_application_that_matches_no_listed_popup_stays_a_window() {
+        let (stub, wm) = StubWindowManager::injected(Failing::Nothing);
+        let open_menu = PopupGeometry::from_bounds(Rect::new(102.0, 416.0, 146.0, 108.0));
+        let unlisted = Node { popups: Some(vec![open_menu]), ..Node::top_level("/org/a11y/atspi/accessible/1", &wm) };
+        let without_list = Node::top_level("/org/a11y/atspi/accessible/2", &wm);
+
+        assert!(!matches_listed_popup(&unlisted, &[open_menu]));
+        let bounds = [resolve_bounds(&under_application(unlisted)), resolve_bounds(&under_application(without_list))];
+        assert_eq!(bounds, [Some(wm_rect()), Some(wm_rect())]);
+        assert!(stub.asked.load(Ordering::SeqCst), "a window's bounds come from the window manager");
     }
 
     // --- *A window's own bounds are its visible geometry* ---

@@ -24,6 +24,11 @@
 //! - Any other caller that returns its timeout uses [`block_on_timeout`] or
 //!   [`block_on_timeout_connect`], which log nothing: the layer that swallows
 //!   the returned failure reports it.
+//!
+//! An operation made of several calls that takes longer than
+//! [`SLOW_OPERATION`] is slow. [`AppTimeouts::measured`] records each slow
+//! operation at debug and warns once about an application instance that stays
+//! slow: one whose operations have been slow [`SLOW_OPERATIONS_TO_WARN`] times.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -44,6 +49,14 @@ pub(crate) const TIMEOUT_INIT: Duration = Duration::from_secs(5);
 
 /// Generous timeout for the initial accessibility bus connection.
 pub(crate) const TIMEOUT_CONNECT: Duration = Duration::from_secs(10);
+
+/// An operation that takes longer than one call's whole budget is slow: reading
+/// a node's children, or resolving an application during enumeration.
+pub(crate) const SLOW_OPERATION: Duration = TIMEOUT_CALL;
+
+/// How many slow operations make an application instance one that stays slow,
+/// counted whether or not they came one after another.
+pub(crate) const SLOW_OPERATIONS_TO_WARN: u32 = 3;
 
 /// Waker that unparks a specific thread.
 struct ThreadWake(std::thread::Thread);
@@ -135,15 +148,22 @@ pub(crate) enum Loss {
     Application,
 }
 
-/// What enumeration learned about the application behind a bus name, so that
-/// its timeout warning names more than `:1.57`.
+/// What the provider knows about the application behind a bus name: what
+/// enumeration learned, so that its warnings name more than `:1.57`, and how
+/// its calls fared.
 #[derive(Clone, Debug, Default)]
 struct Application {
     name: Option<String>,
     pid: Option<u32>,
+    /// Slow operations counted towards [`SLOW_OPERATIONS_TO_WARN`].
+    slow: u32,
+    /// Whether one of its calls has timed out: its slow operations then add
+    /// nothing to the timeout warning, so they are not counted.
+    timing_out: bool,
 }
 
-/// The applications of one provider whose calls time out, keyed by bus name.
+/// The applications of one provider whose calls time out or stay slow, keyed
+/// by bus name.
 ///
 /// One episode is one application instance. A successful call does not end
 /// it: an application's calls have independent budgets, so one slow handler
@@ -151,6 +171,10 @@ struct Application {
 /// on every poll. D-Bus unique names are not reused, so [`Self::retain`]
 /// against the registry's applications at each enumeration ends the episode
 /// of an instance that has gone, and a restarted application warns again.
+///
+/// A timeout and slowness are warned about separately, each once per
+/// instance: a timeout says that elements are missing, slowness that queries
+/// are slow. Slowness after a timeout adds nothing and stays at debug.
 #[derive(Default)]
 pub(crate) struct AppTimeouts {
     latch: Transitions<String>,
@@ -176,7 +200,8 @@ impl AppTimeouts {
     }
 
     /// Forget every application for which `registered` returns `false`, and
-    /// record the end of the timeout episode of each forgotten one at debug.
+    /// record the end of its timeout episode and of its slow episode, each
+    /// once at debug.
     pub(crate) fn retain(&self, registered: impl Fn(&str) -> bool) {
         let ended = self.latch.retain(|bus_name| registered(bus_name));
         let mut applications = self.applications.lock().unwrap_or_else(PoisonError::into_inner);
@@ -189,15 +214,68 @@ impl AppTimeouts {
                 "application is no longer registered on the accessibility bus; its timeout episode ends"
             );
         }
+        for (bus_name, application) in applications.iter().filter(|(bus_name, _)| !registered(bus_name)) {
+            if application.slow >= SLOW_OPERATIONS_TO_WARN {
+                debug!(
+                    application = application.name.as_deref(),
+                    pid = application.pid,
+                    bus_name = %bus_name,
+                    "application is no longer registered on the accessibility bus; its slow episode ends"
+                );
+            }
+        }
         applications.retain(|bus_name, _| registered(bus_name));
+    }
+
+    /// Record an operation `call` to the application behind `bus_name` that
+    /// took `elapsed`. Only this compares it with [`SLOW_OPERATION`]: a slow
+    /// operation is recorded at debug, and the one that makes the instance
+    /// stay slow warns instead, once per instance. While the application times
+    /// out, its slow operations are debug and do not count.
+    pub(crate) fn measured(&self, bus_name: &str, call: &'static str, elapsed: Duration) {
+        if elapsed <= SLOW_OPERATION {
+            return;
+        }
+        let elapsed_ms = millis(elapsed);
+        let threshold_ms = millis(SLOW_OPERATION);
+        let mut applications = self.applications.lock().unwrap_or_else(PoisonError::into_inner);
+        let application = applications.entry(bus_name.to_owned()).or_default();
+        if !application.timing_out {
+            application.slow = application.slow.saturating_add(1);
+        }
+        if !application.timing_out && application.slow == SLOW_OPERATIONS_TO_WARN {
+            warn!(
+                application = application.name.as_deref(),
+                pid = application.pid,
+                bus_name = %bus_name,
+                call,
+                elapsed_ms,
+                threshold_ms,
+                "application answers AT-SPI calls slowly; queries that include it are slow"
+            );
+        } else {
+            debug!(
+                application = application.name.as_deref(),
+                pid = application.pid,
+                bus_name = %bus_name,
+                call,
+                elapsed_ms,
+                threshold_ms,
+                "AT-SPI operation was slow"
+            );
+        }
     }
 
     /// Record a timeout of `call` to the application behind `bus_name`: a
     /// warning when it starts the application's episode, debug after that.
     fn timed_out(&self, bus_name: &str, call: &'static str, timeout: Duration, loss: Loss) {
         let episode = self.latch.failed(bus_name);
-        let application =
-            self.applications.lock().unwrap_or_else(PoisonError::into_inner).get(bus_name).cloned().unwrap_or_default();
+        let application = {
+            let mut applications = self.applications.lock().unwrap_or_else(PoisonError::into_inner);
+            let application = applications.entry(bus_name.to_owned()).or_default();
+            application.timing_out = true;
+            application.clone()
+        };
         let application_name = application.name.as_deref();
         let timeout_ms = millis(timeout);
         match (episode, loss) {
@@ -409,6 +487,94 @@ mod tests {
 
         assert_eq!(result, None);
         assert!(log.is_empty(), "the caller returns the timeout, so the helper logs nothing: {log}");
+    }
+
+    // Spec: *A subject that stays slow is warned once per episode*.
+
+    const SLOW: Duration = Duration::from_millis(1001);
+
+    #[test]
+    fn a_single_slow_operation_stays_at_debug() {
+        let timeouts = gedit();
+        let ((), log) = logged(|| {
+            timeouts.measured(":1.7", "Accessible.GetChildren", SLOW);
+            timeouts.measured(":1.7", "Accessible.GetChildren", SLOW_OPERATION);
+        });
+
+        assert!(warnings(&log).is_empty(), "{log}");
+        let debug = at_level(&log, "DEBUG");
+        assert_eq!(debug.len(), 1, "an operation exactly at the threshold is not slow: {log}");
+        for expected in ["bus_name=:1.7", "call=\"Accessible.GetChildren\"", "elapsed_ms=1001", "threshold_ms=1000"] {
+            assert!(debug[0].contains(expected), "the record names `{expected}`: {}", debug[0]);
+        }
+    }
+
+    #[test]
+    fn an_application_that_stays_slow_is_named_once() {
+        let timeouts = gedit();
+        let ((), log) = logged(|| (0..10).for_each(|_| timeouts.measured(":1.7", "Accessible.GetChildren", SLOW)));
+
+        let warnings = warnings(&log);
+        assert_eq!(warnings.len(), 1, "{log}");
+        for expected in ["application=\"gedit\"", "pid=4711", "bus_name=:1.7", "queries that include it are slow"] {
+            assert!(warnings[0].contains(expected), "the warning names `{expected}`: {}", warnings[0]);
+        }
+        let lines: Vec<&str> = log.lines().collect();
+        assert!(lines[2].contains(" WARN "), "the third slow operation warns: {log}");
+        assert_eq!(at_level(&log, "DEBUG").len(), 9, "{log}");
+    }
+
+    #[test]
+    fn a_new_instance_of_a_slow_application_is_warned_about_again() {
+        let timeouts = gedit();
+        let ((), log) = logged(|| {
+            (0..3).for_each(|_| timeouts.measured(":1.7", "Accessible.GetChildren", SLOW));
+            timeouts.retain(|bus_name| bus_name == ":1.8");
+            (0..3).for_each(|_| timeouts.measured(":1.7", "Accessible.GetChildren", SLOW));
+        });
+
+        assert_eq!(warnings(&log).len(), 2, "{log}");
+        let ended: Vec<&str> =
+            at_level(&log, "DEBUG").into_iter().filter(|line| line.contains("episode ends")).collect();
+        assert_eq!(ended.len(), 1, "{log}");
+        assert!(ended[0].contains("slow episode ends") && ended[0].contains("application=\"gedit\""), "{log}");
+    }
+
+    #[test]
+    fn slow_operations_of_different_applications_are_not_added_up() {
+        let timeouts = gedit();
+        let ((), log) = logged(|| {
+            for bus_name in [":1.7", ":1.8", ":1.7", ":1.8"] {
+                timeouts.measured(bus_name, "Accessible.GetChildren", SLOW);
+            }
+        });
+
+        assert!(warnings(&log).is_empty(), "{log}");
+    }
+
+    #[test]
+    fn an_application_that_times_out_is_not_warned_about_again_for_being_slow() {
+        let timeouts = gedit();
+        let ((), log) = logged(|| {
+            time_out(&timeouts, ":1.7");
+            (0..3).for_each(|_| timeouts.measured(":1.7", "Accessible.GetChildren", SLOW));
+        });
+
+        let warnings = warnings(&log);
+        assert_eq!(warnings.len(), 1, "{log}");
+        assert!(warnings[0].contains("does not answer AT-SPI calls in time"), "the warning is the timeout's: {log}");
+        assert_eq!(at_level(&log, "DEBUG").len(), 3, "{log}");
+    }
+
+    #[test]
+    fn a_timeout_after_a_slow_warning_still_warns() {
+        let timeouts = gedit();
+        let ((), log) = logged(|| {
+            (0..3).for_each(|_| timeouts.measured(":1.7", "Accessible.GetChildren", SLOW));
+            time_out(&timeouts, ":1.7");
+        });
+
+        assert_eq!(warnings(&log).len(), 2, "{log}");
     }
 
     #[test]

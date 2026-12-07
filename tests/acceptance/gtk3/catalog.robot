@@ -80,6 +80,16 @@ Activating A Context Submenu Item Updates The Last Action
     BM.Wait Until Exists    .//*[@Name="last-action-ctx-sub-alpha"]
     [Teardown]    Close The Open Menus
 
+The Open Context Menu Is No Window
+    [Documentation]    GTK 3 shows the open context menu in a popup window that it lists directly
+    ...    under the application, beside the real windows. The window system lists it as a popup,
+    ...    so it is one: no window state such as ``@IsActive`` (spec ``atspi-element-geometry``).
+    BM.Pointer Click    .//*[@Name="label-basic"]    button=right
+    BM.Wait Until Exists    ./*[.//*[@Name="context-menu"]]
+    ${active}=    BM.Query    ./*[.//*[@Name="context-menu"]]/@IsActive    only_first=${True}
+    Should Be Equal    ${active}    ${None}    msg=a popup is no window, so it has no IsActive
+    [Teardown]    Close The Open Menus
+
 Opening The Combo Box Reveals Its Items
     [Documentation]    A documented limitation of GTK 3, see apps/test-app-gtk3/README.md.
     Skip    GTK 3 keeps combo items on the tree while closed; no common attribute shows the open list (apps/test-app-gtk3/README.md)
