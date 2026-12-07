@@ -82,6 +82,7 @@ Consumers depend only on `platynui-platform-linux`, never on the sub-platform cr
 **Initialization** (`PlatformModule::initialize()`):
 - Eager X11 connection via `x11rb::RustConnection` (pure Rust, no libX11).
 - Extension probing: XTEST is mandatory (error if missing), RANDR is optional (graceful fallback to root geometry).
+- Window manager check: an EWMH window manager decides the runtime's window mode (§3). The mode is recorded at info once per process and display, and later runtimes on that display record it at debug. A display without a window manager is a supported setup and gets no warning. A window manager that does not advertise `_NET_CLIENT_LIST`, `_NET_ACTIVE_WINDOW` and `_NET_CLOSE_WINDOW`, and a check that cannot be made, are warned about once per display.
 - `XInitThreads` not needed (`x11rb` is pure Rust).
 
 **Desktop & Monitors**: XRandR for monitor enumeration (ID, name, bounds, primary). Fallback to root window geometry if RANDR unavailable.
@@ -169,8 +170,12 @@ reports as `Bounds`, and its *surface origin*, the point a toolkit measures surf
 positions from. They differ for a window that draws its own shadow. Elements count from the origin
 their toolkit measures from: GTK 4 from its visible frame, every other toolkit from the surface.
 
-**Popups.** A popup is a transient popup grafted under its application (Qt's context menus) or a
-node on the AT-SPI popup layer (GTK 4's popovers, GTK 3's menus). The platform lists the popups of a
+**Popups.** A popup is a transient popup grafted under its application (Qt's context menus), a
+node on the AT-SPI popup layer (GTK 4's popovers, GTK 3's menus), or a node directly under its
+application whose size matches a popup the platform lists for its process, whatever its role: GTK 3
+lists an open context menu's window there, as a `Window` named `""` on the `Window` layer. Such a
+node is no top-level window, so the window manager is not asked for it and it has no window
+patterns or window state. The platform lists the popups of a
 process with their visible rectangles and surfaces, and a popup node is matched to that list by its
 own size: against each popup's surface first, then its visible rectangle. A GTK 4 popover's node is
 its surface, shadow included; GTK 3's menu node is the visible menu. A matched popup's `Bounds` are
@@ -279,6 +284,11 @@ A check that cannot be made at all (an X error) keeps the managed path. Because 
 made per runtime, a window manager started after one runtime connected is used by the next one,
 and a run never flips between modes halfway.
 
+The mode is recorded at info, once per process for each display. Bare mode is not warned about:
+nothing is lost where a test does not need the operations only a window manager provides, and those
+fail by name when they are called (*What bare mode can and cannot do*). A check that cannot be made
+is warned about once per display, because the managed path it keeps may then fail.
+
 Non-EWMH reparenting window managers stay out of both modes. They put each client into a frame of
 their own, so the root's children are frames that carry no `_NET_WM_PID`: bare mode finds no
 window there, and the provider falls back to the toolkit's geometry with its substitution warning.
@@ -303,6 +313,12 @@ this order, so that it never needs a screen position the toolkit does not report
    reports one: GTK 4 gives `(0,0)` for every window, which says nothing;
 4. otherwise the lookup fails with an error that names the number of candidates. Taking another
    window's geometry would be worse than the failure.
+
+A lookup that fails returns its error and records it at debug only, with the process ID, how many
+windows it looked at and how many of them carry no `_NET_WM_PID`, or the candidates and the hints it
+compared. The caller decides what the failure means and reports it in its own way, such as the
+provider's once-per-window warning about substituted bounds. `_NET_WM_PID` is read from the
+candidate windows themselves: it is not a hint the window manager has to advertise.
 
 For example, the GTK 4 fixture's main window and its modeless dialog belong to one process, and
 GTK 4 reports neither window's position; their sizes tell them apart.
@@ -353,7 +369,7 @@ window manager provides fail by name instead of pretending:
 - EWMH actions: `_NET_ACTIVE_WINDOW`, `_NET_CLOSE_WINDOW`.
 - Window state: read from the client window's `_NET_WM_STATE`. `_NET_WM_STATE_HIDDEN` (or ICCCM `WM_STATE` = Iconic) means minimized and wins over everything else, since an iconified window keeps its maximized atoms; both `_NET_WM_STATE_MAXIMIZED_VERT` and `_HORZ` mean maximized; `_NET_WM_STATE_ABOVE` means kept on top. A window that no longer exists fails the property read, so the query reports an error instead of a state.
 - `activate()`: EWMH does not require a window manager to de-iconify on `_NET_ACTIVE_WINDOW`, so an iconified window is first mapped (ICCCM §4.1.4, the client-side way out of Iconic state). The window manager handles the resulting MapRequest and leaves `_NET_WM_STATE` alone, so a window minimized while maximized comes back maximized. `_NET_ACTIVE_WINDOW` follows as before.
-- The AT-SPI provider exposes `IsMinimized`, `IsMaximized` and `IsTopmost` on top-level windows from this state, next to `IsActive`; each read asks the window manager again, and a window that cannot be resolved reads `false`.
+- The AT-SPI provider exposes `IsMinimized`, `IsMaximized` and `IsTopmost` on top-level windows from this state, next to `IsActive`; each read asks the window manager again, and a window that cannot be resolved reads `false`. That fallback is recorded at debug, naming the window and the error, except where the window manager has no window management at all.
 - WindowSurface pattern on Frame/Window/Dialog roles: `activate()`, `close()`, `accepts_user_input()`.
 - `IsTopmost` via EWMH, `AcceptsUserInput` via AT-SPI State.
 

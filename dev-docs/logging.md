@@ -227,6 +227,7 @@ the owner knows what "working again" means for its subject. The existing uses sh
 |---|---|---|
 | A provider fails to list its top-level elements during desktop enumeration | The provider; the runtime owns the latch | The provider lists its elements again |
 | An application's accessibility calls time out on AT-SPI | The application instance, keyed by its D-Bus bus name; the provider owns the latch | The application instance is gone |
+| An application stays slow on AT-SPI: its operations keep taking longer than one call's budget | The application instance, keyed by its D-Bus bus name; the provider owns the record, next to its timeouts | The application instance is gone |
 | The Java agent in a JVM reports a different version | The JVM process; the agent backend owns the latch | The process is gone |
 | Window bounds are substituted because the window manager does not answer for a window | The window; the injected window manager owns the latch | The window manager answers for that window again |
 
@@ -237,10 +238,24 @@ again on every poll. The episode instead lasts as long as the application instan
 bus names are never reused, so the provider forgets bus names that have left the registry at each
 enumeration, and a restarted application is a new subject that warns again.
 
+The slow row shows a subject whose episode starts later than its first occurrence. A single slow
+operation depends on how loaded the machine is, so it stays at debug (§3, *Slow calls*). The
+provider counts an application instance's slow operations — reading a node's children, resolving
+the application during enumeration — and its third one, whether or not the three came one after
+another, starts the episode with a warning that queries including the application are slow. An
+application that already times out has said what it costs, so its slowness adds nothing and stays
+at debug; a timeout after a slow warning still warns, because it adds a consequence.
+
 **Once per process.** Some reports concern the whole process rather than a subject: a UI tree
 provider that is only a stub on its platform, a test build of the Python extension used for real
 work, a rejected value of a log-level variable, a missing Java Access Bridge DLL. These use a
 process-wide `std::sync::Once` (or an equivalent set of already-reported values) instead of a latch.
+An X11 display's window manager is reported this way once per display: every runtime checks it,
+and every suite of a test run creates a runtime, so the first runtime on a display records the
+window mode at info and warns about missing hints or a check that could not be made, and later
+runtimes on that display record the same at debug. A display without a window manager is a
+supported setup and gets no warning; the operations only a window manager provides fail by name
+when they are called (§8).
 
 ## 6. Decisions name what was decided
 
@@ -810,6 +825,12 @@ The requirements of the `diagnostic-logging` spec, and the sections that explain
 - *Configuration mistakes are reported* — §9.
 - *A capability that is not there says so once* — §8.
 - *XPath evaluation's own diagnostics exist in debug builds only* — §12.
+- *A subject that stays slow is warned once per episode* — §3 (*Slow calls*) and §5.
+- *A failed window lookup is reported by the layer that decides what it means* — §4, and §5 for the
+  substituted window bounds.
+- *An AT-SPI window-state read that falls back to False is traceable* — §4.
+- *An X11 display's window mode is recorded once, and its window manager findings are warned once* —
+  §5 (*Once per process*) and §8.
 
 The `native-logging` spec (*Only native warnings and errors are produced by default*) is §17 together
 with [`python-bindings.md`](python-bindings.md); the reporting rules of the `runtime-session-config`
