@@ -137,6 +137,35 @@ build-inspector-wheel *ARGS:
 build-platynui-wheel:
     uv build --wheel -o dist
 
+# The wheels for glibc 2.28 systems such as RHEL 8 (X11 only: built without the
+# `wayland` feature, so they need no libxkbcommon). They are built in the
+# manylinux_2_28 container of this machine's architecture, with Podman or Docker;
+# the Rust toolchain, Cargo's registry and the build output stay in the volume
+# `platynui-manylinux_2_28-cache` between runs. Heavy: takes minutes.
+# Build the manylinux_2_28 (glibc 2.28, X11-only) wheels of native, CLI and Inspector
+[linux]
+build-linux-wheels-manylinux_2_28 profile="dist":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    engine="$(command -v podman || command -v docker || true)"
+    if [ -z "$engine" ]; then
+        echo "build-linux-wheels-manylinux_2_28 needs Podman or Docker on PATH." >&2
+        exit 1
+    fi
+    mkdir -p dist
+    # Rootless Podman maps the container's root to this user already; Docker's
+    # root is the host's, so only Docker needs the wheels handed back.
+    owner=()
+    if [ "$(basename "$engine")" = docker ]; then
+        owner=(-e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)")
+    fi
+    "$engine" run --rm \
+        -v "$PWD:/io" -w /io \
+        -v platynui-manylinux_2_28-cache:/cache \
+        "${owner[@]}" \
+        "quay.io/pypa/manylinux_2_28_$(uname -m):latest" \
+        bash scripts/build-wheels-manylinux_2_28.sh "{{ profile }}"
+
 # Stages java/agent/build/libs/platynui-agent.jar into the package so the wheel
 # carries it. The JAR is a build artifact and is never committed — a stale
 # committed copy is the one drift the exact-version handshake cannot catch.

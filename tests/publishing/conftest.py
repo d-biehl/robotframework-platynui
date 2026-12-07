@@ -14,10 +14,13 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 
-# The wheels of the CI run 44391763278 on main (commit aca3bbfc), by artifact.
+# The wheels of the CI run 44391763278 on main (commit aca3bbfc), by artifact, and
+# the two manylinux_2_28 artifacts that the glibc 2.28 wheel variant added after it.
 PLATFORM_ARTIFACTS = {
     'wheels-linux-x86_64': 'manylinux_2_34_x86_64',
     'wheels-linux-aarch64': 'manylinux_2_34_aarch64',
+    'wheels-linux-x86_64-manylinux_2_28': 'manylinux_2_28_x86_64',
+    'wheels-linux-aarch64-manylinux_2_28': 'manylinux_2_28_aarch64',
     'wheels-macos-latest': 'macosx_11_0_arm64',
     'wheels-windows-latest': 'win_amd64',
     'wheels-windows-11-arm': 'win_arm64',

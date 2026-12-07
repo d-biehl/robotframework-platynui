@@ -20,6 +20,8 @@ ARTIFACTS: tuple[str, ...] = (
     'wheels-provider-java',
     'wheels-linux-x86_64',
     'wheels-linux-aarch64',
+    'wheels-linux-x86_64-manylinux_2_28',
+    'wheels-linux-aarch64-manylinux_2_28',
     'wheels-macos-latest',
     'wheels-windows-latest',
     'wheels-windows-11-arm',

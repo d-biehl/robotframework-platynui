@@ -14,11 +14,11 @@ from scripts.release_wheels import WheelSetError, collect_wheels
 WheelNames = dict[str, list[str]]
 
 
-def test_a_complete_set_has_one_version_and_17_wheels(complete_dist: Path) -> None:
+def test_a_complete_set_has_one_version_and_23_wheels(complete_dist: Path) -> None:
     wheels = collect_wheels(complete_dist)
 
     assert wheels.version == Version('0.13.0.dev378')
-    assert len(wheels.dependencies) + len(wheels.root) == 17
+    assert len(wheels.dependencies) + len(wheels.root) == 23
 
 
 def test_the_set_splits_into_the_dependencies_and_the_root_project(complete_dist: Path) -> None:
@@ -27,7 +27,7 @@ def test_the_set_splits_into_the_dependencies_and_the_root_project(complete_dist
     assert [path.name for path in wheels.root] == ['robotframework_platynui-0.13.0.dev378-py3-none-any.whl']
     dependency_projects = {path.name.split('-', 1)[0] for path in wheels.dependencies}
     assert dependency_projects == {'platynui_native', 'platynui_cli', 'platynui_inspector', 'platynui_provider_java'}
-    assert len(wheels.dependencies) == 16
+    assert len(wheels.dependencies) == 22
 
 
 def test_a_missing_artifact_is_named(
@@ -38,6 +38,17 @@ def test_a_missing_artifact_is_named(
     dist = make_dist(tmp_path / 'dist', names)
 
     with pytest.raises(WheelSetError, match='wheels-windows-11-arm'):
+        collect_wheels(dist)
+
+
+def test_missing_manylinux_2_28_wheels_are_named(
+    tmp_path: Path, wheel_names: Callable[[str], WheelNames], make_dist: Callable[[Path, WheelNames], Path]
+) -> None:
+    names = wheel_names('0.13.0.dev378')
+    del names['wheels-linux-x86_64-manylinux_2_28']
+    dist = make_dist(tmp_path / 'dist', names)
+
+    with pytest.raises(WheelSetError, match='wheels-linux-x86_64-manylinux_2_28'):
         collect_wheels(dist)
 
 
@@ -139,7 +150,7 @@ def test_the_dependencies_are_uploaded_before_the_root_project(
 
     assert len(run.calls) == 2
     first, second = (files_of(command) for command in run.calls)
-    assert len(first) == 16
+    assert len(first) == 22
     assert not any(name.startswith('robotframework_platynui-') for name in first)
     assert second == ['robotframework_platynui-0.13.0.dev378-py3-none-any.whl']
 

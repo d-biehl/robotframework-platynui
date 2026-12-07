@@ -25,7 +25,9 @@ PlatynUI consists of:
 - **Robot Framework library:** the high-level `Library    PlatynUI` entry point is still a placeholder while the migration continues. Use `Library    PlatynUI.BareMetal` for the current low-level keyword surface (see [Use the Robot Framework library](#use-the-robot-framework-library)).
 - **CLI and Inspector:** preview tools are available as binary Python packages.
 - **Java applications:** Swing/AWT on Windows, opt-in (see [Java applications](#java-applications)).
-- **Requirements:** Python 3.12 or newer.
+- **Requirements:** Python 3.12 or newer. On Linux, the binary packages come in two builds, and pip or uv picks the right one by itself:
+  - glibc 2.34 or newer (for example Ubuntu 22.04, Debian 12, RHEL 9): the full build for X11 and Wayland, which also needs `libxkbcommon` 1.0 or newer from the system;
+  - glibc 2.28 to 2.33 (for example RHEL 8): a build for X11 sessions only (see [Platform support](#platform-support)).
 
 ## Install preview tools
 
@@ -141,6 +143,10 @@ To report a problem, attach the `output.xml` of a run with these settings. Do no
 | Inspector live picker | ✅ | ✅ | ❌ | ✅ | ❌ |
 
 On Linux, PlatynUI automatically detects whether it runs under X11 or Wayland and checks which capabilities the session provides.
+
+**Linux systems with glibc 2.28 to 2.33, such as RHEL 8,** get the build for X11 sessions only. In a Wayland session it does not start, and tells you to log in to an X11 session instead; on RHEL 8, choose "GNOME on Xorg" at the login screen. If you only need X11 applications that run under XWayland, you can select the X11 backend explicitly: with `config={'platform': {'backend': 'x11'}}` when importing the Robot Framework library, or by starting the CLI or the Inspector with `XDG_SESSION_TYPE=x11`.
+
+**GTK 2 applications** show their controls to accessibility tools only when GTK loads its accessibility modules. Start them with `GTK_MODULES=gail:atk-bridge` in their environment, for example `GTK_MODULES=gail:atk-bridge ./my-gtk2-app`; without it, the application does not appear in the accessibility tree at all.
 
 The **PlatynUI compositor** is the project's own Wayland desktop for test environments ([apps/wayland-compositor](https://github.com/imbus/robotframework-PlatynUI/blob/main/apps/wayland-compositor/README.md)). Under it, every feature in the table except Java support works on Wayland, nested in your desktop or headless, and it can run X11 applications as well.
 

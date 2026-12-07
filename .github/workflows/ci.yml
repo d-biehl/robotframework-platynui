@@ -1,5 +1,5 @@
 # publish.yml publishes the wheels this workflow builds. It relies on the workflow name
-# `CI`, this file name, the `v*` tag trigger, and the seven `wheels-*` artifact names,
+# `CI`, this file name, the `v*` tag trigger, and the nine `wheels-*` artifact names,
 # which scripts/release_wheels.py lists. Change them only together with those two files.
 name: CI
 
@@ -507,8 +507,15 @@ jobs:
           path: dist/*.whl
           if-no-files-found: error
 
+  # Two variants per architecture, both of the run's version; pip and uv pick by
+  # the target's glibc. manylinux_2_34 carries X11 and Wayland and needs the
+  # system's libxkbcommon >= 1.0. manylinux_2_28 (glibc 2.28, e.g. RHEL 8) is built
+  # without the `wayland` feature, so it needs no libxkbcommon, refuses Wayland
+  # sessions, and `--auditwheel check` fails the build if it ever needs a library
+  # outside the manylinux 2.28 policy. The runner's own glibc does not matter: the
+  # wheels are built inside the manylinux container.
   build-wheels-linux:
-    name: Build wheels (Linux ${{ matrix.target }})
+    name: Build wheels (Linux ${{ matrix.target }}${{ matrix.variant }})
     needs: [lint, rust, rust-windows, python, acceptance-linux]
     runs-on: ${{ matrix.os }}
     strategy:
@@ -517,12 +524,32 @@ jobs:
         include:
           - target: x86_64
             os: ubuntu-latest
+            variant: ""
             manylinux: 2_34
             container: quay.io/pypa/manylinux_2_34_x86_64:latest
+            before: yum install -y libxkbcommon-devel
+            extra: ""
           - target: aarch64
             os: ubuntu-24.04-arm
+            variant: ""
             manylinux: 2_34
             container: quay.io/pypa/manylinux_2_34_aarch64:latest
+            before: yum install -y libxkbcommon-devel
+            extra: ""
+          - target: x86_64
+            os: ubuntu-latest
+            variant: -manylinux_2_28
+            manylinux: 2_28
+            container: quay.io/pypa/manylinux_2_28_x86_64:latest
+            before: ""
+            extra: --no-default-features --auditwheel check
+          - target: aarch64
+            os: ubuntu-24.04-arm
+            variant: -manylinux_2_28
+            manylinux: 2_28
+            container: quay.io/pypa/manylinux_2_28_aarch64:latest
+            before: ""
+            extra: --no-default-features --auditwheel check
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -562,9 +589,8 @@ jobs:
           target: ${{ matrix.target }}
           manylinux: ${{ matrix.manylinux }}
           container: ${{ matrix.container }}
-          args: --profile dist -m packages/native/Cargo.toml -o dist -i python3.12
-          before-script-linux: |
-            yum install -y libxkbcommon-devel
+          args: --profile dist -m packages/native/Cargo.toml -o dist -i python3.12 ${{ matrix.extra }}
+          before-script-linux: ${{ matrix.before }}
 
       - name: Build CLI wheel
         uses: PyO3/maturin-action@v1
@@ -572,9 +598,8 @@ jobs:
           target: ${{ matrix.target }}
           manylinux: ${{ matrix.manylinux }}
           container: ${{ matrix.container }}
-          args: --profile dist -m packages/cli/Cargo.toml -o dist
-          before-script-linux: |
-            yum install -y libxkbcommon-devel
+          args: --profile dist -m packages/cli/Cargo.toml -o dist ${{ matrix.extra }}
+          before-script-linux: ${{ matrix.before }}
 
       - name: Build Inspector wheel
         uses: PyO3/maturin-action@v1
@@ -582,14 +607,13 @@ jobs:
           target: ${{ matrix.target }}
           manylinux: ${{ matrix.manylinux }}
           container: ${{ matrix.container }}
-          args: --profile dist -m packages/inspector/Cargo.toml -o dist
-          before-script-linux: |
-            yum install -y libxkbcommon-devel
+          args: --profile dist -m packages/inspector/Cargo.toml -o dist ${{ matrix.extra }}
+          before-script-linux: ${{ matrix.before }}
 
       - name: Upload wheels artifact
         uses: actions/upload-artifact@v7
         with:
-          name: wheels-linux-${{ matrix.target }}
+          name: wheels-linux-${{ matrix.target }}${{ matrix.variant }}
           path: dist/*.whl
           if-no-files-found: error
 

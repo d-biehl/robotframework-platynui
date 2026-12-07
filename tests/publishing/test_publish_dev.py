@@ -236,7 +236,7 @@ def test_a_new_dev_version_is_uploaded_as_one_set(
 
     assert len(uploads) == 1
     assert str(uploads[0].version) == '0.14.0.dev12'
-    assert len(uploads[0].dependencies) + len(uploads[0].root) == 17
+    assert len(uploads[0].dependencies) + len(uploads[0].root) == 23
 
 
 def test_every_artifact_is_downloaded_by_name_into_its_own_directory(
