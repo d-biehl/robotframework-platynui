@@ -686,7 +686,7 @@ nothing at all. The escape rules themselves are in [`keyboard-input.md`](keyboar
 
 **`Secret`.** The keyboard keywords accept Robot Framework's `Secret` when Robot Framework 7.4 or
 later is installed, and work unchanged with earlier versions; the import is conditional and the
-minimum stays Robot Framework 7.0.
+minimum stays Robot Framework 7.3.
 
 - A `Secret` uses the same sequence syntax as a string: `\\` types a backslash, `\<` and `\>` type
   `<` and `>`, `\xHH` and `\uHHHH` type the character with that code and are an error when not

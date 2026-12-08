@@ -28,7 +28,7 @@ classifiers = [
     "Framework :: Robot Framework :: Library",
 ]
 dependencies = [
-    "robotframework>=7.0.0",
+    "robotframework>=7.3.0",
     "platynui-native==0.14.0-dev.0",
     "typing-extensions",
     "robotframework-pythonlibcore>=4.4.0",

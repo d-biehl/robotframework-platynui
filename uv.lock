@@ -1238,7 +1238,7 @@ requires-dist = [
     { name = "platynui-native", editable = "packages/native" },
     { name = "platynui-provider-java", marker = "extra == 'all'", editable = "packages/provider-java" },
     { name = "platynui-provider-java", marker = "extra == 'java'", editable = "packages/provider-java" },
-    { name = "robotframework", specifier = ">=7.0.0" },
+    { name = "robotframework", specifier = ">=7.3.0" },
     { name = "robotframework-assertion-engine", specifier = ">=3.0.0" },
     { name = "robotframework-pythonlibcore", specifier = ">=4.4.0" },
     { name = "typing-extensions" },
