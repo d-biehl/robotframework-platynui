@@ -133,6 +133,14 @@
   - `acceptance-rhel8` passed on x86_64 and on aarch64 and wrote its summaries;
   - `release_wheels.py` accepts the downloaded set.
 
+## 8. Visible lane and debug shell (design D9)
+
+- [x] 8.1 Move the container start of `just test-acceptance-rhel8` into `scripts/rhel8-container.sh` (`run` and `shell` modes, backend choice, X socket/cookie mounts, Docker hint, `-it` only with a terminal), add `just shell-rhel8`, and let both recipes pass `PLATYNUI_BACKEND=headless` when `headless=true`. Verify that the wheel checks still name the missing wheel and recipe.
+- [x] 8.2 Give `scripts/rhel8-lane.sh` the `PLATYNUI_RHEL8_MODE=run|shell` modes and install `xorg-x11-server-Xephyr`. Verify that `just headless=true test-acceptance-rhel8` logs the headless backend and passes.
+- [x] 8.3 Verify the visible run: `just test-acceptance-rhel8` on this desktop logs the nested backend, opens a Xephyr window and passes.
+- [x] 8.4 Verify the shell with piped commands: `$PLATYNUI_TEST_APP_GTK2_BIN`, `GTK_MODULES`, `platynui-cli list-providers`, and `robot -d /results /src/tests/acceptance/gtk2/modal.robot` passing with its results in the host's `results/`; afterwards no lane container keeps running.
+- [x] 8.5 Describe the visible mode, the shell and the Docker hint in `dev-docs/testing-strategy.md` §3, `apps/test-app-gtk2/README.md` and AGENTS.md's heavy-recipe list. Verify that the documented commands match the recipes.
+
 ## Workflow follow-up
 
 - Run `openspec validate add-glibc228-linux-wheels --strict` before archiving.

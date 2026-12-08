@@ -72,6 +72,49 @@ CI SHALL run the lane on x86_64 and on aarch64 after the wheels of the run are b
 - **WHEN** the job ends
 - **THEN** the job summary lists the lane's test results
 
+### Requirement: The local lane runs visibly on a desktop
+
+Run locally on a host with an X display, and without `headless=true`, the lane SHALL show its X11 session in a Xephyr window on that display, so a developer can watch the GTK 2 suites. With `headless=true`, without an X display, and in CI, it SHALL run in Xvfb as before. The suites' results SHALL not depend on which of the two it uses.
+
+#### Scenario: A desktop run opens a visible session
+
+- **GIVEN** a host with an X display and Podman
+- **WHEN** `just test-acceptance-rhel8` runs
+- **THEN** the lane's log names the nested (Xephyr) backend, a Xephyr window shows the session under Mutter, and the GTK 2 suites pass
+- **NOTE** Verified by hand at implementation.
+
+#### Scenario: headless keeps the session invisible
+
+- **WHEN** `just headless=true test-acceptance-rhel8` runs on the same host
+- **THEN** the lane's log names the headless (Xvfb) backend, no window opens, and the GTK 2 suites pass
+
+#### Scenario: Docker needs the display opened to root
+
+- **GIVEN** Docker, whose container runs as root, and an X display that admits only the host user
+- **WHEN** `just test-acceptance-rhel8` runs visibly and Xephyr cannot open the display
+- **THEN** the recipe has printed beforehand how to admit root (`xhost +SI:localuser:root`), and the lane fails with Xephyr's error before any suite runs
+- **NOTE** Real Docker is checked in CI only, which runs headless; the hint is a review check.
+
+### Requirement: A debug shell opens in the lane's session
+
+`just shell-rhel8` SHALL start the lane's container like `just test-acceptance-rhel8` — same image, packages, installed wheels and checks — but instead of running the suites it SHALL open an interactive shell inside the lane's session: the X11 session under Mutter (visible on a desktop as above), the AT-SPI bus, the built GTK 2 fixture in `PLATYNUI_TEST_APP_GTK2_BIN`, `GTK_MODULES` and `gsd-xsettings`. Leaving the shell SHALL end the session and remove the container.
+
+#### Scenario: The shell has the lane's environment
+
+- **WHEN** `just shell-rhel8` runs and the shell starts
+- **THEN** `$PLATYNUI_TEST_APP_GTK2_BIN` names a built fixture, `GTK_MODULES` is `gail:atk-bridge`, `platynui-cli list-providers` lists the AT-SPI provider, and `robot` and `robotcode` are on `PATH`
+
+#### Scenario: A suite runs from the shell
+
+- **GIVEN** the debug shell
+- **WHEN** `robot -d /results /src/tests/acceptance/gtk2/modal.robot` runs in it
+- **THEN** the suite passes and its results land in the host's `results/`
+
+#### Scenario: Leaving the shell cleans up
+
+- **WHEN** the shell exits
+- **THEN** the recipe returns, and no container of the lane keeps running
+
 ### Requirement: The lane runs locally the same way
 
 A `just` recipe SHALL run the same lane locally in a Podman or Docker container of the host's architecture, with the same steps as CI, against the wheels in `dist/`. A second recipe SHALL build the `manylinux_2_28` wheels locally in the manylinux 2.28 container. Without Podman or Docker, or without the needed wheels in `dist/`, the recipes SHALL fail with a message naming what is missing.

@@ -21,7 +21,8 @@ Only the Wayland backend needs libxkbcommon, and RHEL 8's GNOME 3.32 offers no i
   - It installs the glibc 2.28 wheels as a user would, with a uv-managed Python 3.12.
   - It checks the import and the CLI, then runs the GTK 2 suites in an X11 session through `scripts/startxsession.sh`, with Mutter 3.32 from the 8.6 packages as window manager, as on an RHEL 8.6 desktop.
   - CI runs it on every run, pull requests included, after the wheel builds. A failure fails the CI run, so neither a dev build nor a release is published.
-  - A `just` recipe runs the same lane locally with Podman or Docker.
+  - A `just` recipe runs the same lane locally with Podman or Docker. On a desktop it runs visibly by default: the lane's X11 session opens in a Xephyr window on the host's display, as the other lanes do outside CI; `headless=true` keeps it in Xvfb.
+  - A second recipe opens an interactive shell in the same container and session, for debugging against RHEL 8.6 (running a suite or the CLI, starting the fixture, `robotcode repl`).
   - The GTK 2 suites run only on this lane; every other lane profile excludes `platform:rhel8`.
 - **Docs:** README, platform support matrix, testing strategy, CONTRIBUTING and AGENTS.md describe:
   - the two wheel variants and the X11-only limit;
@@ -63,6 +64,6 @@ Only the Wayland backend needs libxkbcommon, and RHEL 8's GNOME 3.32 offers no i
 - **Scripts and recipes:**
   - `scripts/platynui-rhel8-session.sh` is the lane's session tail; `scripts/rhel8-lane.sh` sets up the container.
   - `scripts/startxsession.sh` gets a `--window-manager <icewm|mutter>` option; its default stays icewm.
-  - `just build-linux-wheels-manylinux_2_28` and `just test-acceptance-rhel8` are new heavy recipes; they need Podman or Docker.
+  - `just build-linux-wheels-manylinux_2_28`, `just test-acceptance-rhel8` and `just shell-rhel8` are new recipes that need Podman or Docker; `scripts/rhel8-container.sh` starts the lane's container for the last two.
 - **Platforms:** Linux only. Windows, macOS and the `manylinux_2_34` wheels are unaffected. Wayland support stays with the `manylinux_2_34` wheels and source builds.
 - **Docs:** README (requirements, platform support), `dev-docs/architecture.md` §10, `dev-docs/testing-strategy.md` (§2.6 lanes, §5.1 fixture matrix), CONTRIBUTING §10 (artifact set), AGENTS.md (fixture list, heavy recipes).

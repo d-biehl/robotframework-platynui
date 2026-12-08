@@ -164,6 +164,22 @@ Local recipes:
 - The new Rust tests live in `platynui-platform-linux`: the stub's X11-only error for a detected and for a configured Wayland session, and that a configured `x11` backend is still served. They run in a child process without a display, as the existing tests in `lib.rs` do.
 - Only this crate has code under the feature; its dependents only forward it, and the glibc 2.28 wheel build compiles them in every CI run.
 
+### D9: A visible lane and a debug shell, from one host-side script
+
+Added after the first implementation, at the maintainer's request: GTK 2 is tested in the container only (no native GTK 2 lanes, no self-built AT-SPI bridge on hosts that dropped GTK 2), so debugging has to happen in the container too.
+
+`scripts/rhel8-container.sh run [robotcode args…]` and `scripts/rhel8-container.sh shell` start the lane's container; `just test-acceptance-rhel8` and `just shell-rhel8` call them. The script owns what both need: Podman before Docker, the wheel checks, the mounts, handing results back under Docker, and the choice of backend:
+- `PLATYNUI_BACKEND=headless` (set by the recipes when `headless=true`, the default under `CI`) or no X display → Xvfb, as before.
+- Otherwise, for a local display `:N` whose socket exists, that one socket file goes into the container as `/tmp/.X11-unix/X99` with `DISPLAY=:99`, and the lane's `startxsession.sh` picks its nested backend: a Xephyr window on the host's display. Verified at implementation: a rootless Podman container reaches the host's XWayland display through the socket alone, because it runs as the host user.
+  - **Never the host's `/tmp/.X11-unix` directory.** The first implementation mounted it, and the container's Xephyr, which picks its display number by the lock files in the container's own `/tmp`, took `:0`, replaced the host display's socket file and removed it on exit: the host's niri/Xwayland session kept only its abstract socket until the next login. A bind-mounted socket file cannot be removed, and the container's other display numbers stay private to it.
+  - When `XAUTHORITY` names a cookie file and `xauth` is available, the script writes the display's cookie for `unix:99` under the host's name into a private temporary file, mounts it, and gives the container the host's hostname, which the cookie is keyed by.
+  - Under Docker the container runs as root, which an X server that admits only the host user refuses; the script prints the `xhost +SI:localuser:root` hint before starting.
+- The shell needs a terminal: `-it` when stdin is one, `-i` otherwise, so the shell also reads piped commands.
+
+`scripts/rhel8-lane.sh` takes `PLATYNUI_RHEL8_MODE=run|shell`. Both modes install and check the same way; `shell` then `exec`s `startxsession.sh --window-manager mutter -- platynui-rhel8-session.sh bash`, so the shell inherits everything the session tail prepares, and the session ends with it. The lane installs `xorg-x11-server-Xephyr` for the nested backend. CI keeps its explicit `docker run` of `rhel8-lane.sh` (headless, mode `run`).
+
+Alternative considered: running the container against the host's display directly, without Xephyr. Rejected: the session's window manager, keyboard layout and AT-SPI bus would mix with the host desktop's.
+
 ## Risks / Trade-offs
 
 - **[Rocky's vault moves or is unreachable]** → The lane fails before any suite with the dnf error. The mirror URL lives in one place in `rhel8-lane.sh`; switching to `rockylinux:8` (8.10, same glibc) is a one-line fallback.
