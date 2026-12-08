@@ -1,10 +1,15 @@
-use pyo3::exceptions::{PyIndexError, PyTypeError};
+use pyo3::exceptions::{PyIndexError, PyKeyError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyDict};
+use pyo3::types::{PyAny, PyDict, PyType};
 
 use platynui_core as core_rs;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+
+/// A number of a JSON form; a missing key raises ``KeyError`` naming it.
+fn form_number(form: &Bound<'_, PyDict>, key: &str) -> PyResult<f64> {
+    form.get_item(key)?.ok_or_else(|| PyKeyError::new_err(key.to_string()))?.extract()
+}
 
 // ---------- Point ----------
 
@@ -97,6 +102,23 @@ impl PyPoint {
         } else {
             Err(PyTypeError::new_err("Point.from_like(): expected Point | (x, y) | {x, y}"))
         }
+    }
+    /// The arguments to make this point again; pickle and ``copy`` use them.
+    fn __getnewargs__(&self) -> (f64, f64) {
+        self.to_tuple()
+    }
+    /// The JSON form of the point, an object with ``"x"``, ``"y"``, for libraries that send
+    /// values as JSON, such as robotframework-jsonrpcremote without pickles.
+    fn __json_form__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let form = PyDict::new(py);
+        form.set_item("x", self.inner.x())?;
+        form.set_item("y", self.inner.y())?;
+        Ok(form)
+    }
+    /// Builds the point from its JSON form; a missing or non-numeric key raises.
+    #[classmethod]
+    fn __from_json_form__(_cls: &Bound<'_, PyType>, form: &Bound<'_, PyDict>) -> PyResult<Self> {
+        Ok(Self::new(form_number(form, "x")?, form_number(form, "y")?))
     }
     /// Returns a ``Point(x, y)`` representation.
     fn __repr__(&self) -> String {
@@ -212,6 +234,23 @@ impl PySize {
         } else {
             Err(PyTypeError::new_err("Size.from_like(): expected Size | (width, height) | {width, height}"))
         }
+    }
+    /// The arguments to make this size again; pickle and ``copy`` use them.
+    fn __getnewargs__(&self) -> (f64, f64) {
+        self.to_tuple()
+    }
+    /// The JSON form of the size, an object with ``"width"``, ``"height"``, for libraries that send
+    /// values as JSON, such as robotframework-jsonrpcremote without pickles.
+    fn __json_form__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let form = PyDict::new(py);
+        form.set_item("width", self.inner.width())?;
+        form.set_item("height", self.inner.height())?;
+        Ok(form)
+    }
+    /// Builds the size from its JSON form; a missing or non-numeric key raises.
+    #[classmethod]
+    fn __from_json_form__(_cls: &Bound<'_, PyType>, form: &Bound<'_, PyDict>) -> PyResult<Self> {
+        Ok(Self::new(form_number(form, "width")?, form_number(form, "height")?))
     }
     /// Returns ``Size(width, height)``.
     fn __repr__(&self) -> String {
@@ -388,6 +427,30 @@ impl PyRect {
             Err(PyTypeError::new_err("Rect.from_like(): expected Rect | (x, y, width, height) | {x, y, width, height}"))
         }
     }
+    /// The arguments to make this rectangle again; pickle and ``copy`` use them.
+    fn __getnewargs__(&self) -> (f64, f64, f64, f64) {
+        self.to_tuple()
+    }
+    /// The JSON form of the rectangle, an object with ``"x"``, ``"y"``, ``"width"``, ``"height"``, for libraries that send
+    /// values as JSON, such as robotframework-jsonrpcremote without pickles.
+    fn __json_form__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let form = PyDict::new(py);
+        form.set_item("x", self.inner.x())?;
+        form.set_item("y", self.inner.y())?;
+        form.set_item("width", self.inner.width())?;
+        form.set_item("height", self.inner.height())?;
+        Ok(form)
+    }
+    /// Builds the rectangle from its JSON form; a missing or non-numeric key raises.
+    #[classmethod]
+    fn __from_json_form__(_cls: &Bound<'_, PyType>, form: &Bound<'_, PyDict>) -> PyResult<Self> {
+        Ok(Self::new(
+            form_number(form, "x")?,
+            form_number(form, "y")?,
+            form_number(form, "width")?,
+            form_number(form, "height")?,
+        ))
+    }
     /// Returns ``Rect(x, y, width, height)``.
     fn __repr__(&self) -> String {
         format!("Rect({}, {}, {}, {})", self.inner.x(), self.inner.y(), self.inner.width(), self.inner.height())
@@ -412,7 +475,7 @@ impl From<core_rs::types::Rect> for PyRect {
 // ---------- IDs ----------
 
 macro_rules! define_id {
-    ($name:ident, $rust:ty, $desc:expr) => {
+    ($name:ident, $module:literal, $rust:ty, $desc:expr) => {
         #[doc = concat!(
                                                         "Lightweight identifier for ",
                                                         $desc,
@@ -422,7 +485,7 @@ macro_rules! define_id {
                                                         "\n\n",
                                                         "Behaves like an immutable string returned from runtime APIs.",
                                                                                                 )]
-        #[pyclass(module = "platynui_native", frozen, from_py_object)]
+        #[pyclass(module = $module, frozen, from_py_object)]
         #[derive(Clone)]
         pub struct $name {
             inner: $rust,
@@ -436,6 +499,19 @@ macro_rules! define_id {
             }
             fn as_str(&self) -> &str {
                 self.inner.as_str()
+            }
+            /// The argument to make this identifier again; pickle and ``copy`` use it.
+            fn __getnewargs__(&self) -> (String,) {
+                (self.inner.as_str().to_string(),)
+            }
+            /// The JSON form of the identifier: its text.
+            fn __json_form__(&self) -> &str {
+                self.inner.as_str()
+            }
+            /// Builds the identifier from its JSON form, its text.
+            #[classmethod]
+            fn __from_json_form__(_cls: &Bound<'_, PyType>, form: &str) -> Self {
+                Self::new(form)
             }
             fn __repr__(&self) -> String {
                 format!("{}('{}')", stringify!($name), self.inner.as_str())
@@ -458,17 +534,22 @@ macro_rules! define_id {
     };
 }
 
-define_id!(PatternName, core_rs::ui::identifiers::PatternName, "pattern handles");
-define_id!(RuntimeId, core_rs::ui::identifiers::RuntimeId, "runtime instances");
-define_id!(TechnologyId, core_rs::ui::identifiers::TechnologyId, "accessibility technologies");
+// The module each identifier is importable from, which pickle needs. `PatternName` stays in
+// `_native`: Python code uses the `str` alias `PlatynUI.core.types.PatternName` instead.
+define_id!(PatternName, "platynui_native._native", core_rs::ui::identifiers::PatternName, "pattern handles");
+define_id!(RuntimeId, "platynui_native", core_rs::ui::identifiers::RuntimeId, "runtime instances");
+define_id!(TechnologyId, "platynui_native", core_rs::ui::identifiers::TechnologyId, "accessibility technologies");
 
 // ---------- Namespace ----------
+
+/// What ``Namespace.__reduce__`` gives pickle: ``getattr`` and the class attribute to read.
+type NamespaceReduce<'py> = (Bound<'py, PyAny>, (Bound<'py, pyo3::types::PyType>, &'static str));
 
 /// Identifier for attribute/pattern namespaces such as ``control`` or ``native``.
 ///
 /// Exposes the common namespace constants and behaves like an immutable string
 /// for comparisons and repr output.
-#[pyclass(name = "Namespace", module = "platynui_native.core", frozen, from_py_object)]
+#[pyclass(name = "Namespace", module = "platynui_native", frozen, from_py_object)]
 #[derive(Clone)]
 pub struct PyNamespace {
     inner: core_rs::ui::namespace::Namespace,
@@ -504,6 +585,30 @@ impl PyNamespace {
     }
     fn is_default(&self) -> bool {
         self.inner.is_default()
+    }
+    /// Pickles the namespace as the class attribute it is, such as ``Namespace.Control``;
+    /// ``copy`` uses it too. A namespace has no constructor.
+    fn __reduce__<'py>(slf: &Bound<'py, Self>) -> PyResult<NamespaceReduce<'py>> {
+        let getattr = slf.py().import("builtins")?.getattr("getattr")?;
+        let name = match slf.get().inner {
+            core_rs::ui::namespace::Namespace::Control => "Control",
+            core_rs::ui::namespace::Namespace::Item => "Item",
+            core_rs::ui::namespace::Namespace::App => "App",
+            core_rs::ui::namespace::Namespace::Native => "Native",
+        };
+        Ok((getattr, (slf.get_type(), name)))
+    }
+    /// The JSON form of the namespace: its text, such as ``"control"``.
+    fn __json_form__(&self) -> &'static str {
+        self.inner.as_str()
+    }
+    /// Builds the namespace from its JSON form, its text; any other text raises.
+    #[classmethod]
+    fn __from_json_form__(_cls: &Bound<'_, PyType>, form: &str) -> PyResult<Self> {
+        core_rs::ui::namespace::all_namespaces()
+            .find(|namespace| namespace.as_str() == form)
+            .map(|inner| Self { inner })
+            .ok_or_else(|| PyValueError::new_err(format!("unknown namespace: '{form}'")))
     }
     fn __repr__(&self) -> String {
         format!("Namespace('{}')", self.inner.as_str())

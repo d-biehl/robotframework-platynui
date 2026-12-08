@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, TypeAlias, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Literal, NoReturn, SupportsIndex, TypeAlias, TypedDict, cast
 
 from assertionengine import AssertionOperator, verify_assertion
 from platynui_native import (
@@ -358,6 +358,20 @@ class UiNodeDescriptor:
         # invalidation — unlike the shared per-query descriptors handed out by
         # `descriptor_from_query`, where a cached element outlived the root it was found under.
         self._root_node: UiNode | None = None
+
+    # A reference is a handle, not a value, as a `UiNode` is: `set_root` restores a root binding
+    # by identity, and a binding caches the element of its root. So a copy is the reference
+    # itself, and it refuses to pickle; a remote library then keeps it behind a reference on its
+    # server, whether pickles are agreed or not, and gives `Set Root` back the very object.
+
+    def __copy__(self) -> 'UiNodeDescriptor':
+        return self
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> 'UiNodeDescriptor':
+        return self
+
+    def __reduce_ex__(self, protocol: SupportsIndex) -> NoReturn:
+        raise TypeError(f'cannot pickle {type(self).__name__!r} object')
 
     def needs_root(self, library: 'BareMetal') -> bool:
         """Whether resolving this selector has to resolve the library's root first.
@@ -1048,6 +1062,16 @@ class BareMetal(OurDynamicCore):
 
     | ${window}=    `Query`    //Button[@Name="OK"]/ancestor::Window/@Name    only_first=${True}    # its window's name
     | ${names}=     `Query`    string-join(//Button/@Name, ", ")    only_first=${True}    # "OK, Cancel, ..."
+
+    Two elements for the same element are equal, whichever query or keyword returned them, so
+    ``Should Be Equal`` tells whether two results are the same button. Elements from two imports of
+    the library are never equal: each import has its own connection to the desktop. A copy of an
+    element is that element again, also in a dictionary copied with ``Copy Dictionary`` and
+    ``deepcopy=${True}``.
+
+    | ${first}=     `Wait Until Exists`    //Button[@Name="OK"]
+    | ${second}=    `Query`    //Button[@Name="OK"]    only_first=${True}
+    | Should Be Equal    ${first}    ${second}    # the same button
 
     = Reading and checking values =
 

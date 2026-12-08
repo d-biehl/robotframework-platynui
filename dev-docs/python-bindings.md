@@ -26,6 +26,43 @@ Single native wheel `platynui_native` built with PyO3 + maturin. All types are r
 | Array | `list` |
 | Object | `dict` |
 
+## Values and Handles
+
+The objects of `platynui_native` fall into two kinds, and copying, pickling and equality follow from which kind an object is. This matters wherever an object leaves the code that made it: in a `copy.deepcopy` of Robot Framework variables, and when BareMetal runs behind a remote library such as `robotframework-jsonrpcremote`, which sends what pickle can copy as a copy and keeps everything else on its server behind a reference.
+
+**Values** are `Point`, `Size`, `Rect`, `Namespace`, `PatternName`, `RuntimeId` and `TechnologyId`. They pickle with every protocol from 2 on, and `copy.copy` and `copy.deepcopy` copy them; a copy is equal to the original and has the same hash. Pickle rebuilds a value through its constructor; `Namespace` has none and is pickled as the class attribute it is, such as `Namespace.Item`. For pickle to find a class, its declared module has to be one it can be imported from: `platynui_native` for all of them except `PatternName`, which declares `platynui_native._native` because it stays internal (see Architecture).
+
+```python
+import copy, pickle
+from platynui_native import Rect
+
+bounds = Rect(80, 80, 1040, 640)
+assert pickle.loads(pickle.dumps(bounds)) == bounds
+assert copy.deepcopy({"bounds": bounds})["bounds"] == bounds
+```
+
+The values also have a JSON form, for libraries that send values as JSON instead of as pickles, such as `robotframework-jsonrpcremote` with pickles turned off. They follow that library's form protocol: `__json_form__()` gives the form, and the class method `__from_json_form__(form)` builds the value back and raises for a form that names no such value. A `Point` is `{"x": 1.5, "y": -2.0}`, a `Size` `{"width": …, "height": …}`, a `Rect` `{"x": …, "y": …, "width": …, "height": …}`, a `Namespace` its text such as `"item"`, and an identifier its text. As with pickles, the receiving side needs `platynui_native` to build the value; without it, a remote library reports that it cannot import the class.
+
+```python
+from platynui_native import Point
+
+form = Point(1.5, -2.0).__json_form__()   # {"x": 1.5, "y": -2.0}
+assert Point.__from_json_form__(form) == Point(1.5, -2.0)
+```
+
+**Handles** stand for something that lives in this process: `UiNode` for one element in the provider's tree, and BareMetal's `UiNodeDescriptor` for a root or a reference of the library instance (`src/PlatynUI/BareMetal/__init__.py`). A copy of a handle is the handle itself, so a deep copy of a dictionary that holds an element holds the same element. A handle refuses to pickle with a `TypeError`: another process could not use it, and a remote library takes exactly that as its cue to keep the object and send a reference instead.
+
+Two `UiNode` objects are equal when the same runtime produced them and they carry the same, non-empty runtime id; their hash follows. BareMetal makes a new `UiNode` for every query, so this is what lets `Should Be Equal` compare two results. Equality asks the provider nothing: it holds after the element is gone, and it costs nothing. A node without a runtime id is equal only to itself. It relies on runtime ids being unique per element within a runtime, as XPath does: UI Automation's provider keeps them unique by its spec (`openspec/specs/uia-runtime-id`), and the other providers form them from what identifies an element, such as AT-SPI's bus name and object path. One consequence on UI Automation: the desktop view and the application view give the same element different runtime ids, so a node from each is not equal.
+
+```python
+first = runtime.evaluate_single("//Button[@Name='OK']")
+second = runtime.evaluate_single("//Button[@Name='OK']")
+assert first is not second and first == second
+assert copy.deepcopy(first) is first
+```
+
+**`EvaluatedAttribute`** is a value with a handle inside. It compares, hashes, prints and tests as its value, so `attr == "OK"` and `bool(attr)` behave like the value itself. It pickles as its namespace, its name and its value, and leaves its owner, a `UiNode`, to the pickler: a plain pickler fails on the node, while a remote library writes it as a reference. Its JSON form is the same four parts, `{"namespace", "name", "value", "owner"}`, with the value and the owner as they are; a library that sends it as JSON encodes the value in its own form, a `Rect` for `@Bounds` for example, and keeps the owner on its side. After such a library sent the attribute, `owner()` gives what that library put in the node's place.
+
 ## Runtime Configuration
 
 `Runtime(config=None)` takes an optional construction-time dict that binds the runtime to a specific session. `None` or an empty dict reproduces the environment-derived default (platform auto-detected, each provider discovers its own connection). The dict has two id-keyed buckets — `platform` and `providers` — fanned out to the matching platform/provider factory (see `architecture.md` §3–§4):
@@ -51,6 +88,8 @@ The first two are reported by the binding, before any component could see the va
 - `Runtime`: `Send + Sync`
 - XDM Cache: a single runtime-owned `xpath_cache: Mutex<XdmCache>` where `XdmCache` wraps `Arc<Mutex<Option<(RuntimeId, RuntimeXdmNode)>>>` and is `Send + Sync + Clone`, so the one cache is shared across threads while preserving explicit invalidation semantics. Every `Runtime.evaluate`, `evaluate_single` and `evaluate_iter` goes through this cache, and `Runtime.clear_cache()` empties it. The cached tree is a snapshot ([`architecture.md`](architecture.md) §9.3), so code that does not find what it looks for calls `clear_cache()` before it asks again, as BareMetal does. `clear_cache()` also frees the snapshot's memory and the provider handles it held. A `UiNode` that Python holds keeps only its own chain of ancestors alive, so `parent`, `ancestors` and activating its window keep working after the snapshot was cleared.
 - `UiNode`: `Send + Sync` (wraps `Arc<dyn UiNode>`)
+- `NodeChildrenIterator` and `NodeAttributesIterator`, the iterators of `UiNode.children()` and `UiNode.attributes()`: usable and droppable in any thread, with their inner iterator behind a `Mutex`. A remote library's server uses them in its runner thread, but Python's cyclic garbage collector may drop them in whichever thread it runs in.
+- `EvaluationIterator`, the lazy iterator of `Runtime.evaluate_iter()`: bound to the thread that made it, because the XPath engine behind it uses `Rc` and `RefCell`. Advanced in another thread, it panics; dropped in another thread, it raises `RuntimeError` and leaks. BareMetal does not use it.
 
 ## Logging
 

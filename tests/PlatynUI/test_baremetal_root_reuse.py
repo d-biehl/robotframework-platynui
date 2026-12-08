@@ -18,6 +18,8 @@ and in ``tests/acceptance/swing`` for the Java Access Bridge and, as
 ``agent_app_root_after_exit.robot``, for the Java agent.
 """
 
+import copy
+import pickle
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -131,3 +133,33 @@ def test_a_dead_capture_says_what_is_wrong(library: BareMetal) -> None:
 
     with pytest.raises(PinnedElementGoneError, match='mock://desktop/42'):
         UiNodeDescriptor(dead, None).resolve(library)
+
+
+# A root is a handle to this library instance's state: `Set Root` restores a root binding by
+# identity, and a binding caches the element of its root. So a descriptor copies as itself and
+# refuses to pickle, as an element does; a remote library then keeps it behind a reference.
+
+
+def _roots(library: BareMetal) -> dict[str, UiNodeDescriptor]:
+    window = library.runtime.evaluate_single('//control:Window[@Name="Operations Console"]', None)
+    assert isinstance(window, UiNode)
+    selector = UiNodeDescriptor(None, '//control:Window[@Name="Operations Console"]', is_root_binding=True)
+    selector.resolve(library, as_root=True)  # with its element cached, as after first use
+    captured = UiNodeDescriptor(window, None, is_root_binding=True)
+    drilling = UiNodeDescriptor(None, './/control:Button', parent=captured, is_root_binding=True)
+    return {'selector': selector, 'captured': captured, 'drilling into a capture': drilling}
+
+
+@pytest.mark.parametrize('kind', ['selector', 'captured', 'drilling into a capture'])
+def test_a_root_descriptor_copies_as_itself(library: BareMetal, kind: str) -> None:
+    root = _roots(library)[kind]
+    assert copy.copy(root) is root
+    assert copy.deepcopy(root) is root
+    assert copy.deepcopy({'root': root})['root'] is root
+
+
+@pytest.mark.parametrize('kind', ['selector', 'captured', 'drilling into a capture'])
+def test_a_root_descriptor_refuses_to_pickle(library: BareMetal, kind: str) -> None:
+    root = _roots(library)[kind]
+    with pytest.raises(TypeError, match='UiNodeDescriptor'):
+        pickle.dumps(root)

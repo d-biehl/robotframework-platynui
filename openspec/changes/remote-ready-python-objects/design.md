@@ -7,7 +7,7 @@ See proposal.md for the motivation and the spec for the requirements; this docum
 The native types live in `packages/native/src/core.rs` and `packages/native/src/runtime.rs` (PyO3 0.29, `Cargo.lock:4106`). Verified against the code:
 
 - **Value types.** `Point` (`core.rs:16`, `#[new]` at `:24`), `Size` (`:127`, `:135`) and `Rect` (`:248`, `:256`) have constructors and `__eq__`/`__hash__`. `PatternName`, `RuntimeId` and `TechnologyId` come from the macro `define_id!` (`core.rs:414`, constructor at `:433`, uses at `:461-463`), with `__eq__`/`__hash__`. `Namespace` (`core.rs:471`) has no constructor, only the class attributes `Control`, `Item`, `App` and `Native`. None of them pickles today: `pickle.dumps(Point(1, 2))` fails with `TypeError: cannot pickle 'platynui_native.Point' object`.
-- **Modules.** Pickle finds a class by its `__module__` and `__qualname__`. In the installed package, `Point`, `Size`, `Rect`, `RuntimeId`, `TechnologyId`, `UiNode` and `EvaluatedAttribute` resolve under `platynui_native`. `PatternName` declares `platynui_native` but is not re-exported there, only in `platynui_native._native`. `Namespace` declares `platynui_native.core` (`core.rs:471`), a module that does not exist.
+- **Modules.** Pickle finds a class by its `__module__` and `__qualname__`. In the installed package, `Point`, `Size`, `Rect`, `RuntimeId`, `TechnologyId`, `UiNode` and `EvaluatedAttribute` resolve under `platynui_native`. `PatternName` declares `platynui_native` but lives only in `platynui_native._native`: `dev-docs/python-bindings.md` (Architecture) keeps it out of `platynui_native` on purpose, so that Python code uses the `str` alias `PlatynUI.core.types.PatternName`. `Namespace` declares `platynui_native.core` (`core.rs:471`), a module that does not exist.
 - **`UiNode`** (`runtime.rs:33`) holds `inner: Arc<dyn UiNode>` and `owner: u64`, the instance id of its runtime. It defines no `__eq__` or `__hash__`, so it compares and hashes by identity, and it does not pickle or copy. The trait `UiNode` is `Send + Sync` (`crates/core/src/ui/node.rs:9`).
 - **`EvaluatedAttribute`** (`runtime.rs:632`) holds `namespace`, `name`, `value: Py<PyAny>` and `owner: Option<Py<PyNode>>`. Its constructor takes the owner as `Option<Py<PyNode>>` (`:644`), and `owner()` returns it (`:663`). It compares, hashes and prints as its value (`packages/native/tests/test_value_semantics.py`).
 - **Iterators.** `NodeChildrenIterator` (`runtime.rs:282`) and `NodeAttributesIterator` (`:314`) hold `Option<Box<dyn Iterator<…> + Send + 'static>>`, so they are `Send` but not `Sync`, and are marked `unsendable`. `EvaluationIterator` (`:347`) holds the `EvaluationStream` of `crates/runtime/src/xpath.rs:233`, whose inner iterator is not `Send`: the XPath engine in `crates/xpath/src/engine` uses `Rc` and `RefCell`. Used in another thread, an `unsendable` object panics; dropped in another thread, it raises `RuntimeError` and leaks (checked with `NodeChildrenIterator`).
@@ -38,11 +38,13 @@ Assumed, not verified: that PyO3 0.29 requires a `#[pyclass]` without `unsendabl
 
 ## Decisions
 
-### 1. Value types pickle through `__getnewargs__`, and resolve under `platynui_native`
+### 1. Value types pickle through `__getnewargs__`, and declare the module they live in
 
 `Point`, `Size`, `Rect`, `PatternName`, `RuntimeId` and `TechnologyId` get `__getnewargs__`, which returns the arguments of their constructor. With protocol 2 and later, pickle and `copy` then rebuild them through `copyreg.__newobj__` and the PyO3 constructor; nothing else is needed. `Namespace` has no constructor, so it gets `__reduce__`, which returns `(getattr, (Namespace, name))` for its class attribute, such as `Control`.
 
-So that pickle can find the classes, `PatternName` is re-exported from `platynui_native`, and `Namespace` declares `module = "platynui_native"`. That also gives a remote library the right name for its type names.
+So that pickle can find the classes, each declares the module it can be imported from: `Namespace` declares `platynui_native`, and `PatternName` declares `platynui_native._native`, where it lives. `define_id!` takes the module as an argument for that. `PatternName` stays out of `platynui_native`, as the bindings doc decides. That also gives a remote library the right name for its type names.
+
+Alternative: re-export `PatternName` from `platynui_native`. Rejected during implementation, because it would undo the bindings doc's decision to keep the wrapper internal.
 
 Alternative: `__reduce__` for all. Equivalent, but `__getnewargs__` keeps the class reference and the state out of the code. Rejected for the types with a constructor.
 
@@ -85,9 +87,23 @@ Alternative: leave it a handle. A remote suite would then need a request for eve
 
 Alternative: collect the children eagerly into a `Vec`. That would remove the laziness of `children()` for wide trees. Rejected.
 
+### 6. The value types give a JSON form, through jsonrpcremote's form protocol
+
+Without pickles, a remote library can send a value only in a JSON form. robotframework-jsonrpcremote plans a protocol for classes that state their own form, `add-class-defined-forms`: `__json_form__()` gives the form, and the class method `__from_json_form__(form)` builds the object back. Each value type implements both:
+
+- `Point`, `Size` and `Rect` as an object of their coordinates and sizes, such as `{"x": 1.5, "y": -2.0}`;
+- `Namespace` as its text, such as `"item"`, built back through `resolve_namespace`;
+- the identifiers as their text.
+
+`EvaluatedAttribute` gives `{"namespace", "name", "value", "owner"}` with the value and the owner as they are. The library encodes those parts as values, so a `Rect` value travels in its own form and the owner, a node, as a reference.
+
+Missing keys and wrong types raise from `__from_json_form__`, which the library turns into a failed conversion. As for dataclasses, the class is needed on both sides; a client without PlatynUI gets a clear failure for a return value in a form, not a wrong value (guide Values and types of jsonrpcremote).
+
+Alternative: no form, and references without pickles. A suite then reads `${pos.x}` with a request per attribute, or not at all without object access. Rejected, since the forms cost a few lines per type.
+
 ## Risks / Trade-offs
 
-- [BREAKING: sets and dict keys of nodes now hold one entry per element, and `==` of two nodes for one element is true] → No PlatynUI code relies on identity. The proposal and the release notes say so.
+- [Sets and dict keys of nodes hold one entry per element, and `==` of two nodes for one element is true] → That is the intent; no PlatynUI code relied on identity.
 - [A provider that gave two elements the same runtime id would make them equal] → UIA rules it out by its spec; AT-SPI, the Java agent, JAB and the mock form ids from what identifies an element. A new provider has to keep runtime ids unique, as XPath already requires.
 - [A deep copy of a structure that holds a node now keeps the node instead of failing] → That is the intent: a node is a handle.
 - [`owner()` of an unpickled attribute may be no `UiNode`] → Only after a pickler that replaces nodes, such as a remote library's. Documented in the stubs.

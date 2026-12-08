@@ -1,8 +1,10 @@
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use pyo3::IntoPyObject;
-use pyo3::exceptions::{PyException, PyTypeError};
+use pyo3::exceptions::{PyException, PyKeyError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{
     PyAny, PyAnyMethods, PyBool, PyDict, PyIterator, PyList, PyModule, PyString, PyStringMethods, PyTuple, PyType,
@@ -189,7 +191,7 @@ impl PyNode {
     /// Returns an iterator that yields the direct children as ``UiNode`` objects.
     fn children(&self, py: Python<'_>) -> PyResult<Py<PyNodeChildrenIterator>> {
         let iter = self.inner.children();
-        Py::new(py, PyNodeChildrenIterator { iter: Some(iter), owner: self.owner })
+        Py::new(py, PyNodeChildrenIterator { iter: Mutex::new(Some(iter)), owner: self.owner })
     }
 
     /// Returns an iterator that yields attribute handles for the node.
@@ -199,7 +201,7 @@ impl PyNode {
     fn attributes(&self, py: Python<'_>) -> PyResult<Py<PyNodeAttributesIterator>> {
         let iter = self.inner.attributes();
         let owner = self.inner.clone();
-        Py::new(py, PyNodeAttributesIterator { iter: Some(iter), owner })
+        Py::new(py, PyNodeAttributesIterator { iter: Mutex::new(Some(iter)), owner })
     }
 
     /// Returns a list of pattern identifiers supported by the node.
@@ -228,6 +230,47 @@ impl PyNode {
     /// node-valued query behave intuitively rather than being unconditionally ``True``.
     fn __bool__(&self) -> bool {
         self.inner.is_valid()
+    }
+
+    /// Two nodes are equal when the same runtime produced them and they name the same element:
+    /// the same, non-empty runtime id. A node without a runtime id is equal only to itself.
+    ///
+    /// Asks the provider nothing, so it holds also after the element is gone. Another object
+    /// than a ``UiNode`` gets ``NotImplemented``, which `PyO3` returns when ``other`` does not
+    /// extract.
+    fn __eq__(&self, other: &Self) -> bool {
+        if self.owner != other.owner {
+            return false;
+        }
+        let (mine, theirs) = (self.inner.runtime_id().as_str(), other.inner.runtime_id().as_str());
+        if mine.is_empty() || theirs.is_empty() {
+            return Arc::ptr_eq(&self.inner, &other.inner);
+        }
+        mine == theirs
+    }
+
+    /// Hashes what ``__eq__`` compares: the runtime and the runtime id, or the node itself when
+    /// it has no runtime id.
+    fn __hash__(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        self.owner.hash(&mut hasher);
+        let runtime_id = self.inner.runtime_id().as_str();
+        if runtime_id.is_empty() {
+            Arc::as_ptr(&self.inner).cast::<()>().hash(&mut hasher);
+        } else {
+            runtime_id.hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
+    /// A node is a handle to one element, not a value: a copy is the node itself.
+    fn __copy__(slf: Bound<'_, Self>) -> Bound<'_, Self> {
+        slf
+    }
+
+    /// A node is a handle to one element, not a value: a deep copy is the node itself.
+    fn __deepcopy__<'py>(slf: Bound<'py, Self>, _memo: &Bound<'py, PyAny>) -> Bound<'py, Self> {
+        slf
     }
 
     /// Describes the element in one line: its role, its name in double quotes
@@ -276,12 +319,33 @@ impl PyNode {
 
 // ---------------- Iterator for UiNode children ----------------
 
+/// The lazy children of a node, as the provider hands them out.
+type ChildIter = Box<dyn Iterator<Item = Arc<dyn core_rs::ui::UiNode>> + Send + 'static>;
+/// The lazy attributes of a node, as the provider hands them out.
+type AttributeIter = Box<dyn Iterator<Item = Arc<dyn core_rs::ui::UiAttribute>> + Send + 'static>;
+
+/// Takes the next item of an iterator behind a `Mutex`, and drops the iterator once it is
+/// exhausted. A poisoned lock still yields its iterator: a panic in another `next()` leaves
+/// nothing half-done that this one would see.
+fn next_or_finish<I: Iterator>(iter: &Mutex<Option<I>>) -> Option<I::Item> {
+    let mut guard = iter.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let item = guard.as_mut().and_then(Iterator::next);
+    if item.is_none() {
+        *guard = None;
+    }
+    item
+}
+
 /// Iterator returned by ``UiNode.children()``.
 ///
 /// Each iteration yields another ``UiNode`` instance.
-#[pyclass(name = "NodeChildrenIterator", module = "platynui_native", unsendable)]
+///
+/// Usable and droppable in any thread: a remote library uses it in its runner thread, but
+/// Python's garbage collector may drop it in another.
+#[pyclass(name = "NodeChildrenIterator", module = "platynui_native")]
 pub struct PyNodeChildrenIterator {
-    iter: Option<Box<dyn Iterator<Item = Arc<dyn core_rs::ui::UiNode>> + Send + 'static>>,
+    /// Behind a `Mutex`, so that the class is `Sync` as well as `Send`.
+    iter: Mutex<Option<ChildIter>>,
     /// Carried over from the node being iterated; its children share its runtime.
     owner: u64,
 }
@@ -294,15 +358,11 @@ impl PyNodeChildrenIterator {
     }
 
     /// Returns the next child node or ``None`` when the sequence is exhausted.
-    fn __next__(mut slf: PyRefMut<'_, Self>, py: Python<'_>) -> PyResult<Option<Py<PyNode>>> {
-        if let Some(ref mut iter) = slf.iter
-            && let Some(child) = iter.next()
-        {
-            let owner = slf.owner;
-            return Ok(Some(Py::new(py, PyNode { inner: child, owner })?));
-        }
-        slf.iter = None;
-        Ok(None)
+    fn __next__(&self, py: Python<'_>) -> PyResult<Option<Py<PyNode>>> {
+        let Some(child) = next_or_finish(&self.iter) else {
+            return Ok(None);
+        };
+        Ok(Some(Py::new(py, PyNode { inner: child, owner: self.owner })?))
     }
 }
 
@@ -311,9 +371,12 @@ impl PyNodeChildrenIterator {
 /// Iterator returned by ``UiNode.attributes()``.
 ///
 /// Each iteration yields a ``UiAttribute`` bound to the originating node.
-#[pyclass(name = "NodeAttributesIterator", module = "platynui_native", unsendable)]
+///
+/// Usable and droppable in any thread, as ``NodeChildrenIterator`` is.
+#[pyclass(name = "NodeAttributesIterator", module = "platynui_native")]
 pub struct PyNodeAttributesIterator {
-    iter: Option<Box<dyn Iterator<Item = Arc<dyn core_rs::ui::UiAttribute>> + Send + 'static>>,
+    /// Behind a `Mutex`, so that the class is `Sync` as well as `Send`.
+    iter: Mutex<Option<AttributeIter>>,
     owner: Arc<dyn core_rs::ui::UiNode>,
 }
 
@@ -325,16 +388,13 @@ impl PyNodeAttributesIterator {
     }
 
     /// Returns the next ``UiAttribute`` or ``None`` when no attributes remain.
-    fn __next__(mut slf: PyRefMut<'_, Self>, py: Python<'_>) -> PyResult<Option<Py<PyAttribute>>> {
-        if let Some(ref mut iter) = slf.iter
-            && let Some(attr) = iter.next()
-        {
-            let ns = attr.namespace().as_str().to_string();
-            let name = attr.name().to_string();
-            return Ok(Some(Py::new(py, PyAttribute { namespace: ns, name, owner: slf.owner.clone() })?));
-        }
-        slf.iter = None;
-        Ok(None)
+    fn __next__(&self, py: Python<'_>) -> PyResult<Option<Py<PyAttribute>>> {
+        let Some(attr) = next_or_finish(&self.iter) else {
+            return Ok(None);
+        };
+        let ns = attr.namespace().as_str().to_string();
+        let name = attr.name().to_string();
+        Ok(Some(Py::new(py, PyAttribute { namespace: ns, name, owner: self.owner.clone() })?))
     }
 }
 
@@ -627,13 +687,19 @@ impl PyAttribute {
     }
 }
 
+/// What ``EvaluatedAttribute.__reduce__`` gives pickle: the class and its constructor's
+/// arguments, namespace, name, value and owner.
+type AttributeReduce<'py> = (Bound<'py, pyo3::types::PyType>, (String, String, Py<PyAny>, Option<Py<PyAny>>));
+
 /// Holds an attribute that was fully evaluated during an `XPath` query.
 #[pyclass(module = "platynui_native", name = "EvaluatedAttribute")]
 pub struct PyEvaluatedAttribute {
     namespace: String,
     name: String,
     value: Py<PyAny>,
-    owner: Option<Py<PyNode>>,
+    /// The node the attribute belongs to, a ``UiNode`` as evaluation makes it. After pickling,
+    /// whatever the pickler made of that node: a remote library puts its own stand-in there.
+    owner: Option<Py<PyAny>>,
 }
 
 #[pymethods]
@@ -641,8 +707,35 @@ impl PyEvaluatedAttribute {
     #[new]
     #[pyo3(signature = (namespace, name, value, owner=None))]
     /// Creates a new evaluated attribute with a pre-resolved value.
-    fn new(namespace: String, name: String, value: Py<PyAny>, owner: Option<Py<PyNode>>) -> Self {
+    fn new(namespace: String, name: String, value: Py<PyAny>, owner: Option<Py<PyAny>>) -> Self {
         Self { namespace, name, value, owner }
+    }
+    /// Pickles the attribute as the value it is: namespace, name and value, and its owner as
+    /// whatever the pickler makes of a node. A plain pickler fails on the node; a remote library
+    /// keeps the node on its side and sends a reference.
+    fn __reduce__<'py>(slf: &Bound<'py, Self>) -> AttributeReduce<'py> {
+        let py = slf.py();
+        let this = slf.borrow();
+        let owner = this.owner.as_ref().map(|o| o.clone_ref(py));
+        (slf.get_type(), (this.namespace.clone(), this.name.clone(), this.value.clone_ref(py), owner))
+    }
+    /// The JSON form of the attribute: ``{"namespace", "name", "value", "owner"}``, with the
+    /// value and the owner as they are. A library that sends it as JSON encodes the value as a
+    /// value and keeps the owner, a node, on its side.
+    fn __json_form__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let form = PyDict::new(py);
+        form.set_item("namespace", &self.namespace)?;
+        form.set_item("name", &self.name)?;
+        form.set_item("value", self.value.bind(py))?;
+        form.set_item("owner", self.owner.as_ref().map(|owner| owner.bind(py)))?;
+        Ok(form)
+    }
+    /// Builds the attribute from its JSON form, with whatever the form holds for the owner.
+    #[classmethod]
+    fn __from_json_form__(_cls: &Bound<'_, PyType>, form: &Bound<'_, PyDict>) -> PyResult<Self> {
+        let part = |key: &str| form.get_item(key)?.ok_or_else(|| PyKeyError::new_err(key.to_string()));
+        let owner = form.get_item("owner")?.filter(|owner| !owner.is_none()).map(Bound::unbind);
+        Ok(Self::new(part("namespace")?.extract()?, part("name")?.extract()?, part("value")?.unbind(), owner))
     }
     /// Returns the namespace label of the attribute.
     #[getter]
@@ -659,8 +752,9 @@ impl PyEvaluatedAttribute {
     fn value(&self, py: Python<'_>) -> Py<PyAny> {
         self.value.clone_ref(py)
     }
-    /// Returns the originating node if it was provided during evaluation.
-    fn owner(&self, py: Python<'_>) -> Option<Py<PyNode>> {
+    /// Returns the originating node if it was provided during evaluation, or what a pickler
+    /// put in its place.
+    fn owner(&self, py: Python<'_>) -> Option<Py<PyAny>> {
         self.owner.as_ref().map(|o| o.clone_ref(py))
     }
     /// Truthiness reflects the captured value, so ``bool(attr)`` and waiting on an
@@ -1435,7 +1529,7 @@ fn evaluation_item_to_py(py: Python<'_>, item: &runtime_rs::EvaluationItem, owne
             let name = a.name.clone();
             let value = ui_value_to_py(py, &a.value)?;
             let owner = Py::new(py, PyNode { inner: a.owner.clone(), owner: owner_id })?;
-            Py::new(py, PyEvaluatedAttribute::new(ns, name, value, Some(owner)))?.into_any()
+            Py::new(py, PyEvaluatedAttribute::new(ns, name, value, Some(owner.into_any())))?.into_any()
         }
         runtime_rs::EvaluationItem::Value(v) => ui_value_to_py(py, v)?,
     })

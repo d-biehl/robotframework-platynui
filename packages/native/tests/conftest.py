@@ -16,3 +16,13 @@ def rt_mock_platform() -> Generator[pn.Runtime, None, None]:
         yield runtime
     finally:
         runtime.shutdown()
+
+
+@pytest.fixture
+def second_mock_runtime() -> Generator[pn.Runtime, None, None]:
+    """A second mock runtime next to `rt_mock_platform`, for what differs between runtimes."""
+    runtime = pn.Runtime.new_with_mock()
+    try:
+        yield runtime
+    finally:
+        runtime.shutdown()

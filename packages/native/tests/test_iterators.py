@@ -1,5 +1,13 @@
 """Test that UiNode.children() and UiNode.attributes() return iterators."""
 
+import gc
+import sys
+import threading
+import time
+from collections.abc import Callable
+from typing import Any
+
+import pytest
 from platynui_native import (
     NodeAttributesIterator,
     NodeChildrenIterator,
@@ -99,3 +107,83 @@ def test_lazy_evaluation(rt_mock_platform: Runtime) -> None:
 
 if __name__ == '__main__':
     pass
+
+
+# ---------------------------------------------------------------------------------------------
+# Iterators and threads.
+#
+# A remote library's server makes objects in its runner thread, but Python's cyclic garbage
+# collector may drop them in any thread. The node iterators therefore work in any thread;
+# only the lazy XPath iterator stays bound to its thread.
+# ---------------------------------------------------------------------------------------------
+
+TASK_LIST = "//List[@Name='Task List']"
+
+
+def _made_in_a_worker(make: Callable[[], Any]) -> Any:
+    holder: list[Any] = []
+    worker = threading.Thread(target=lambda: holder.append(make()))
+    worker.start()
+    worker.join()
+    return holder.pop()
+
+
+@pytest.fixture
+def unraisable(monkeypatch: pytest.MonkeyPatch) -> list[BaseException]:
+    """Errors raised while an object is dropped, which Python reports instead of raising."""
+    caught: list[BaseException] = []
+    monkeypatch.setattr(sys, 'unraisablehook', lambda info: caught.append(info.exc_value))
+    return caught
+
+
+def test_children_are_taken_and_dropped_in_another_thread(
+    rt_mock_platform: Runtime, unraisable: list[BaseException]
+) -> None:
+    task_list = rt_mock_platform.evaluate_single(TASK_LIST)
+    assert isinstance(task_list, UiNode)
+    children = _made_in_a_worker(task_list.children)
+
+    names = [child.name for child in children]
+    del children
+    gc.collect()
+
+    assert names == ['Analyze Project Status', 'Run Tests', 'Generate Report', 'Validate Results']
+    assert unraisable == []
+
+
+def test_attributes_are_dropped_in_another_thread(rt_mock_platform: Runtime, unraisable: list[BaseException]) -> None:
+    task_list = rt_mock_platform.evaluate_single(TASK_LIST)
+    assert isinstance(task_list, UiNode)
+
+    def make() -> Any:
+        attributes = task_list.attributes()
+        next(attributes)
+        return attributes
+
+    attributes = _made_in_a_worker(make)
+    del attributes
+    gc.collect()
+
+    assert unraisable == []
+
+
+def test_evaluate_iter_stays_bound_to_its_thread(rt_mock_platform: Runtime) -> None:
+    """The XPath engine behind it is not thread-safe, so another thread cannot advance it."""
+    holder: dict[str, Any] = {}
+    attempted = threading.Event()
+
+    def worker() -> None:
+        holder['iterator'] = rt_mock_platform.evaluate_iter('//*')
+        attempted.wait(timeout=10)
+        holder.clear()  # dropped in the thread that made it
+
+    thread = threading.Thread(target=worker)
+    thread.start()
+    try:
+        while 'iterator' not in holder:
+            time.sleep(0.01)
+        with pytest.raises(BaseException, match='unsendable'):
+            next(holder['iterator'])
+    finally:
+        attempted.set()
+        thread.join()

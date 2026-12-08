@@ -32,6 +32,50 @@ How PlatynUI's Python objects behave as Python values: equality, hashing, copyin
 - **WHEN** it is pickled and unpickled with each protocol from 2 to the highest
 - **THEN** the result SHALL be equal to `Namespace.Item`
 
+### Requirement: Value types give a JSON form
+
+`Point`, `Size`, `Rect`, `Namespace`, `PatternName`, `RuntimeId` and `TechnologyId` SHALL define `__json_form__()`, which gives a form that `json.dumps` accepts, and the class method `__from_json_form__(form)`, which builds an equal object from it. A form that names no such object SHALL make `__from_json_form__` raise.
+
+#### Scenario: A point
+
+- **GIVEN** `Point(1.5, -2.0)`
+- **WHEN** its JSON form is taken and built back with `Point.__from_json_form__`
+- **THEN** the form SHALL be `{"x": 1.5, "y": -2.0}`, and the result SHALL equal `Point(1.5, -2.0)`
+
+#### Scenario: A rectangle
+
+- **GIVEN** `Rect(80, 80, 1040, 640)`
+- **WHEN** its JSON form is taken
+- **THEN** it SHALL be `{"x": 80.0, "y": 80.0, "width": 1040.0, "height": 640.0}`
+
+#### Scenario: A namespace and an identifier
+
+- **GIVEN** `Namespace.Item` and `RuntimeId("mock://button/ok")`
+- **WHEN** their JSON forms are taken and built back
+- **THEN** the forms SHALL be `"item"` and `"mock://button/ok"`, and the results SHALL equal the originals
+
+#### Scenario: A form that names nothing
+
+- **GIVEN** the forms `{"x": 1.5}` for `Point` and `"nowhere"` for `Namespace`
+- **WHEN** they are built back
+- **THEN** each SHALL raise an exception that names what is missing or wrong
+
+### Requirement: An evaluated attribute gives a JSON form with its owner as a part
+
+`EvaluatedAttribute` SHALL define `__json_form__()`, which gives `{"namespace", "name", "value", "owner"}` with its value and its owner as they are, and the class method `__from_json_form__(form)`, which builds an attribute that compares and prints as that value and whose `owner()` is what the form holds for the owner.
+
+#### Scenario: The name of a button
+
+- **GIVEN** the `@Name` attribute of the button `OK` from the mock runtime
+- **WHEN** its JSON form is taken
+- **THEN** the form SHALL hold `"control"`, `"Name"`, `"OK"` and the node of the button as the owner
+
+#### Scenario: Built back with a stand-in owner
+
+- **GIVEN** that form with a stand-in object in place of the node
+- **WHEN** it is built back with `EvaluatedAttribute.__from_json_form__`
+- **THEN** the result SHALL equal `"OK"`, and `owner()` SHALL be the stand-in
+
 ### Requirement: Two nodes for the same element are equal
 
 Two `UiNode` objects SHALL be equal when the same runtime produced them and they have the same, non-empty runtime id, and their hashes SHALL then be the same. A `UiNode` whose runtime id is empty SHALL be equal only to itself. Equality SHALL NOT ask the provider anything and SHALL NOT depend on whether the element still exists.

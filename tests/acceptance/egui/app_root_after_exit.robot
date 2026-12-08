@@ -54,3 +54,16 @@ A Captured Application Node Is Gone Once Its Process Ended
     Terminate App    ${handle}
     BM.Wait Until Gone    ${application}    query_overrides={'timeout': 10}
     [Teardown]    Run Keyword And Ignore Error    Terminate App    ${handle}
+
+Elements Stay Equal After Their Application Exits
+    [Documentation]    Two queries of one window give equal elements, and they stay equal once the
+    ...    window is gone: equality does not ask the provider whether the element still exists.
+    ${handle}=    Launch Test App    PlatynUI Element Equality    com.platynui.test.elementequality
+    ${pid}=    Get Process Id    ${handle}
+    ${first}=    BM.Wait Until Exists    /app:Application[@ProcessId=${pid}]/(Frame|Window)
+    ${second}=    BM.Wait Until Exists    /app:Application[@ProcessId=${pid}]/(Frame|Window)
+    Should Be Equal    ${first}    ${second}
+    Terminate App    ${handle}
+    BM.Wait Until Gone    ${first}    query_overrides={'timeout': 10}
+    Should Be Equal    ${first}    ${second}
+    [Teardown]    Run Keyword And Ignore Error    Terminate App    ${handle}

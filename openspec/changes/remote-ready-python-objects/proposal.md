@@ -12,8 +12,9 @@ PlatynUI's BareMetal library is meant to run behind the remote library `robotfra
 ## What Changes
 
 - **Value types pickle and copy:** `Point`, `Size`, `Rect`, `Namespace`, `PatternName`, `RuntimeId` and `TechnologyId` support `pickle` and `copy`, as the values they are. A copy is equal to the original.
+- **Value types have a JSON form:** `Point`, `Size`, `Rect`, `Namespace`, `PatternName`, `RuntimeId` and `TechnologyId` define `__json_form__` and `__from_json_form__`, the form protocol that robotframework-jsonrpcremote plans as `add-class-defined-forms`. A remote library can then send them as values also without pickles: a `Point` as `{"x": 1.0, "y": 2.0}`, a `Namespace` as `"control"`. `EvaluatedAttribute` gives its namespace, name, value and owner as its form, the owner left to the library, which keeps the node on its side.
 - **`EvaluatedAttribute` pickles as a value:** its namespace, name and value travel as values, and its owner, a `UiNode`, travels as whatever the pickler makes of a node: the remote library turns it into a reference. On the other side, the attribute compares and prints as its value, and `owner()` gives what the owner became there.
-- **`UiNode` equality is element identity:** two nodes are equal when the same runtime produced them and they have the same runtime id; their hash follows. A node whose runtime id is empty is equal only to itself. **BREAKING**: two `UiNode` objects for the same element were not equal before, and sets and dict keys of nodes now hold one entry per element.
+- **`UiNode` equality is element identity:** two nodes are equal when the same runtime produced them and they have the same runtime id; their hash follows. A node whose runtime id is empty is equal only to itself. Sets and dict keys of nodes hold one entry per element.
 - **`UiNode` copies are the node itself:** `copy.copy` and `copy.deepcopy` give the same node, since a node is a handle to one element, not a value. `UiNode` still does not pickle; a remote library keeps it behind a reference.
 - **Iterators usable from any thread:** `NodeChildrenIterator` and `NodeAttributesIterator` no longer are `unsendable`. `EvaluationIterator`, the lazy iterator of `Runtime.evaluate_iter`, stays `unsendable`, because the XPath engine behind it is not thread-safe; BareMetal does not use it.
 - **BareMetal's element references are handles:** a `UiNodeDescriptor` copies as itself and refuses to pickle, as a `UiNode` does. A remote library therefore always keeps it on the server behind a reference, whether pickles are agreed or not, and `Set Root    ${old}` gets back the very object.
@@ -32,9 +33,9 @@ _None._
 
 ## Impact
 
-- **Rust:** `packages/native/src/core.rs` (`__getnewargs__` for the value types), `packages/native/src/runtime.rs` (`UiNode.__eq__`, `__hash__`, `__copy__` and `__deepcopy__`; `EvaluatedAttribute.__reduce__` and an owner that may be any object; the two iterators without `unsendable`, their inner iterators behind a `Mutex`), and the type stubs of `platynui_native`.
+- **Rust:** `packages/native/src/core.rs` (`__getnewargs__` and the JSON form for the value types, the module each of them declares), `packages/native/src/runtime.rs` (`UiNode.__eq__`, `__hash__`, `__copy__` and `__deepcopy__`; `EvaluatedAttribute.__reduce__`, its JSON form, and an owner that may be any object; the two iterators without `unsendable`, their inner iterators behind a `Mutex`), and the type stubs of `platynui_native`.
 - **Python:** `src/PlatynUI/BareMetal/__init__.py` (`UiNodeDescriptor.__copy__`, `__deepcopy__` and `__reduce_ex__`) and the keyword documentation of BareMetal.
 - **Tests:** `packages/native/tests`, `tests/PlatynUI`, `tests/BareMetal` and `tests/acceptance`.
 - **Native rebuild:** yes; `just build-native` before the Python and Robot tests.
 - **Platforms and providers:** the bindings only, so every platform alike. Equality relies on the providers' runtime ids being unique per element. UIA guarantees that, deriving an id where UI Automation reports none (spec `uia-runtime-id`); for the other providers the design says what is verified and what is assumed.
-- **Behavior:** `UiNode` equality and hashing change (BREAKING, see above). Everything else is additive.
+- **Behavior:** `UiNode` equality and hashing now follow the element. Everything else is additive.

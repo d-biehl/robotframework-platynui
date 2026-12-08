@@ -6,24 +6,10 @@ driving the same session hand out equal ids for the same element. The owner stam
 way a caller holding a node can tell which runtime it belongs to.
 """
 
-from collections.abc import Generator
-
 import platynui_native as pn
-import pytest
 
 
-@pytest.fixture
-def second_mock_runtime() -> Generator[pn.Runtime, None, None]:
-    runtime = pn.Runtime.new_with_mock()
-    try:
-        yield runtime
-    finally:
-        runtime.shutdown()
-
-
-def test_runtimes_have_distinct_instance_ids(
-    rt_mock_platform: pn.Runtime, second_mock_runtime: pn.Runtime
-) -> None:
+def test_runtimes_have_distinct_instance_ids(rt_mock_platform: pn.Runtime, second_mock_runtime: pn.Runtime) -> None:
     assert rt_mock_platform.instance_id != second_mock_runtime.instance_id
 
 
