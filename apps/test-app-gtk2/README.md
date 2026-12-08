@@ -143,4 +143,21 @@ just build-linux-wheels-manylinux_2_28
 just build-platynui-wheel
 just test-acceptance-rhel8                       # Podman or Docker
 just test-acceptance-rhel8 --suite '*.Gtk2.Modal' -X
+just headless=true test-acceptance-rhel8         # no window, as in CI
 ```
+
+On a desktop the session opens in a Xephyr window, so you can watch the suites. To debug,
+open a shell in the same container and session:
+
+```sh
+just shell-rhel8
+# inside:
+robot -d /results /src/tests/acceptance/gtk2/catalog.robot
+"$PLATYNUI_TEST_APP_GTK2_BIN" &                  # the fixture, with GTK_MODULES already set
+platynui-cli pointer click '//*[@Name="button-basic"]'   # not query/snapshot: they list every attribute (above)
+robotcode repl
+```
+
+`/src` is the repository, read-only; `/results` is the host's `results/`. Leaving the shell
+ends the session and removes the container. Under Docker, which runs the container as root,
+the visible session may first need `xhost +SI:localuser:root`; the recipes print that hint.

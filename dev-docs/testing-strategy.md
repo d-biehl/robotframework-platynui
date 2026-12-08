@@ -173,7 +173,10 @@ by Mutter, the window manager of an RHEL 8 desktop. That environment offers the 
 nothing else, so this lane is the one exception to selecting by exclusion: it selects exactly the
 tests tagged `platform:rhel8`, which every other lane profile excludes. Start it with
 `just test-acceptance-rhel8` (it needs Podman or Docker); CI runs it on x86_64 and aarch64 after the
-wheel builds, and a failure keeps the run's wheels from being published.
+wheel builds, and a failure keeps the run's wheels from being published. Like the other Linux lanes,
+it opens its session in a Xephyr window on a desktop and runs it in Xvfb with `headless=true` and in
+CI. Because GTK 2 is tested only in this container, debugging happens there too: `just shell-rhel8`
+opens a shell inside the same session, with the fixture built and the wheels installed.
 
 Two rules follow, and they are strict:
 
@@ -214,7 +217,7 @@ tests/playground                                manual experiments (no CI)
 | Rust suite | `just test` · `just test-crate <pkg>` |
 | Python bindings + RF mock | `just test-python` · `just test-baremetal` |
 | RF acceptance (real provider) | `just test-acceptance` (this OS) · `…-compositor` / `…-x11` (Linux) · `…-windows` |
-| RF acceptance on RHEL 8.6 (manylinux_2_28 wheels, GTK 2) | `just build-linux-wheels-manylinux_2_28` and `just build-platynui-wheel`, then `just test-acceptance-rhel8` (Podman or Docker) |
+| RF acceptance on RHEL 8.6 (manylinux_2_28 wheels, GTK 2) | `just build-linux-wheels-manylinux_2_28` and `just build-platynui-wheel`, then `just test-acceptance-rhel8` (Podman or Docker); `just shell-rhel8` for a shell in the same session |
 | Full local mock gate | `just pre-commit` |
 
 The RF tag vocabulary and the `robot.toml` profiles that select by it:

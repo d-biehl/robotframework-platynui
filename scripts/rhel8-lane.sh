@@ -15,21 +15,26 @@
 #   5. `robotcode --profile real-rhel8 run` (the GTK 2 suites) — the profile's
 #      wrapper brings up the X11 session, its tail builds the GTK 2 fixture;
 #   6. a Markdown summary of the run in /results/summary.md.
+# With PLATYNUI_RHEL8_MODE=shell, steps 5 and 6 give way to an interactive shell
+# inside the same session, for debugging.
 #
 # Mounts:      /src (the repository, read-only), /wheels (read-only), /results
 #              (writable).
-# Environment: PLATYNUI_BACKEND=headless, set by the caller. HOST_UID/HOST_GID —
+# Environment: PLATYNUI_BACKEND — headless (Xvfb) or nested (Xephyr on the
+#              host's DISPLAY, whose socket the caller mounts). PLATYNUI_RHEL8_MODE —
+#              run (default) or shell. PLATYNUI_RHEL8_RUN_ARGS — extra `robotcode
+#              run` arguments, split on whitespace. HOST_UID/HOST_GID —
 #              hand /results to this owner at the end, for a rootful engine
 #              (Docker); leave them unset under rootless Podman.
 #
-# Started by `just test-acceptance-rhel8` locally and by the `acceptance-rhel8`
-# job in .github/workflows/ci.yml, with the same mounts.
+# Started by scripts/rhel8-container.sh (`just test-acceptance-rhel8`,
+# `just shell-rhel8`) and by the `acceptance-rhel8` job in .github/workflows/ci.yml.
 set -euo pipefail
 
 ROCKY_VAULT="https://dl.rockylinux.org/vault/rocky/8.6"
 ARCH="$(uname -m)"
 PACKAGES=(
-  xorg-x11-server-Xvfb xorg-x11-xkb-utils dbus-x11 glib2 glibc-langpack-de
+  xorg-x11-server-Xvfb xorg-x11-server-Xephyr xorg-x11-xkb-utils dbus-x11 glib2 glibc-langpack-de
   mutter gnome-settings-daemon mesa-dri-drivers
   at-spi2-core at-spi2-atk
   gtk2 gtk2-devel gcc make
@@ -122,6 +127,20 @@ for module in (platynui_native, PlatynUI.BareMetal):
         sys.exit(f"ERROR: {module.__name__} was not imported from the virtual environment")
 EOF
 platynui-cli --version
+
+if [ "${PLATYNUI_RHEL8_MODE:-run}" = shell ]; then
+  section "Debug shell in the RHEL 8 lane's session"
+  cat <<'EOF'
+The session (Mutter, AT-SPI, gsd-xsettings) comes up next, then the shell starts in it.
+  robot -d /results /src/tests/acceptance/gtk2            # the GTK 2 suites
+  "$PLATYNUI_TEST_APP_GTK2_BIN" &                          # the fixture (GTK_MODULES is set)
+  platynui-cli list-providers / query … / pointer …        # the CLI from the wheels
+  robotcode repl                                           # Robot Framework, interactively
+/src is the repository, read-only; /results is the host's results/. `exit` ends the session.
+EOF
+  cd /src
+  exec scripts/startxsession.sh --window-manager mutter -- scripts/platynui-rhel8-session.sh bash
+fi
 
 section "Run the real-rhel8 profile"
 # The files this run writes; an earlier run's must not stand in for them when

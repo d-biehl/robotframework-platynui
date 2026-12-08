@@ -61,7 +61,7 @@ The Python native package (`packages/native`) is a Cargo workspace member (the r
 - `just build-java-agent` / `just test-java-agent` / `just test-java-agent-live`
 	- Java agent: build the JAR, its JUnit tests, and the live attach checks against a real JVM. `just build-native` stays JDK-free on purpose — a missing JAR is a runtime diagnostic, not a build failure.
 
-Heavy recipes (`just pre-commit-cross`, the `build-*-wheel` recipes, `just build-all-wheels`, `just build-linux-wheels-manylinux_2_28`, `just test-acceptance-rhel8`, `just test-provider-java-delivery`) take minutes and are not part of the normal verification loop. Do **not** run them unless the user asks or the change clearly warrants it.
+Heavy recipes (`just pre-commit-cross`, the `build-*-wheel` recipes, `just build-all-wheels`, `just build-linux-wheels-manylinux_2_28`, `just test-acceptance-rhel8`, `just shell-rhel8`, `just test-provider-java-delivery`) take minutes and are not part of the normal verification loop. Do **not** run them unless the user asks or the change clearly warrants it.
 
 ## Design Docs
 
