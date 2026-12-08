@@ -128,10 +128,12 @@
   Recorded 2026-12-07 (x86_64, wheels 0.14.0.dev0 built from this change's tree in the manylinux containers):
   - Rocky Linux 9.9 (glibc 2.34) with both variants in one directory: uv and pip installed `manylinux_2_34` for all three projects; Rocky Linux 8.6 (glibc 2.28) installed `manylinux_2_28`.
   - Rocky Linux 8.6, `XDG_SESSION_TYPE=wayland` with an X display: `platynui-cli info` exited 1 with "unsupported platform: Wayland session: this build of PlatynUI supports X11 sessions only, … log in to an X11 session, such as \"GNOME on Xorg\", or set the platform backend to \"x11\" …"; `BareMetal().query("/")` raised `ProviderError` with the same message; `BareMetal(config={"platform": {"backend": "x11"}})` queried the X11 desktop; the CLI with `XDG_SESSION_TYPE=x11` started with the X11 desktop.
-- [ ] 7.5 After the maintainer has pushed the change, confirm in the CI run:
+- [x] 7.5 After the maintainer has pushed the change, confirm in the CI run:
   - the run produced nine wheel artifacts with 23 wheels in total, among them six `manylinux_2_28` wheels;
   - `acceptance-rhel8` passed on x86_64 and on aarch64 and wrote its summaries;
   - `release_wheels.py` accepts the downloaded set.
+
+  Recorded 2026-12-08, CI run 48032968028 on `6fca7fcc` (all jobs green): nine wheel artifacts with 23 wheels of `0.14.0.dev66`, six of them `manylinux_2_28` (native, CLI and Inspector for x86_64 and aarch64); `acceptance-rhel8` passed 15 of 15 on x86_64 and on aarch64 (Rocky Linux 8.6, glibc 2.28, the installer picked `manylinux_2_28_<arch>`, Mutter); `collect_wheels` accepted the downloaded set as 22 dependency wheels plus the root wheel. The first run (47833326560) had failed on the GTK 3 geometry test's race in the compositor lane and, after its rerun, on the aarch64 image's `armv8` manifest, fixed in `a10770a7`.
 
 ## 8. Visible lane and debug shell (design D9)
 
