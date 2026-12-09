@@ -168,9 +168,11 @@ def test_typing_logs_the_length_and_never_the_text(typing_debug: Result) -> None
     [typed] = keywords(passed(typing_debug, 'Typing Is Traced Without Its Text'), 'Keyboard Type')
     [line] = action_lines(typed)
     assert text(line) == f'typed into the focused element; {len(TEXT)} characters'
-    own = [text(m) for m in messages(typed) if NATIVE.match(text(m)) or m in action_lines(typed)]
-    assert own, 'the native debug records of the keyboard are there'
-    assert not any(TEXT in t for t in own), own
+    native = [text(m) for m in messages(typed) if NATIVE.match(text(m))]
+    assert any(t.startswith('[runtime.keyboard] ') for t in native), native
+    own = [*native, text(line)]
+    # The suite types the text in mixed case; a leak is a leak in any case.
+    assert not any(TEXT in t.lower() for t in own), own
     assert not any('mock-keyboard: press' in t or 'mock-keyboard: release' in t for t in own), own
 
 
