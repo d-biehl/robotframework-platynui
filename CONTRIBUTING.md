@@ -66,7 +66,7 @@ openspec validate <name>    # check a change before committing it
 openspec archive <name>     # when it is done: merge its specs into openspec/specs/, move it to openspec/changes/archive/
 ```
 
-In Claude Code and GitHub Copilot, the `openspec-*` agent skills (`.agents/skills/`, linked into `.claude/skills/`) walk through the same steps; each also answers to its short `opsx` name, for example "opsx propose". Commits that touch only OpenSpec artifacts use the scope `openspec`, for example `docs(openspec): propose …`.
+In Claude Code and GitHub Copilot, the `openspec-*` agent skills (`.agents/skills/`, linked into `.claude/skills/`) walk through the same steps, for example `openspec-propose` or `openspec-apply-change`. Commits that touch only OpenSpec artifacts use the scope `openspec`, for example `docs(openspec): propose …`.
 
 ## 4) Branching, commits, and PRs
 
