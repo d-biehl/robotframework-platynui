@@ -177,12 +177,17 @@ target rectangle is filled field by field.
 
 Wired into the real-provider lanes under
 [`tests/acceptance/gtk4`](../../tests/acceptance/gtk4), tagged `acceptance`, `real` and
-`platform:linux`: both Linux lanes run it, the Windows lane does not.
+`platform:linux`: all three Linux lanes (the PlatynUI compositor, X11, and X11 without a
+window manager) run it, the Windows lane does not.
 
 - `catalog.robot`: the blueprint's canonical catalog test set, plus the window shape other
   suites rely on (the header bar under the compositor, the dialog's size, the radios inside
   the group) and the fast failure of an unknown argument. Its menu-bar submenu test launches
   an instance of its own and terminates it afterwards (see *After a submenu activation*).
+- `geometry.robot`: where the platform places the windows and what their elements report as
+  `Bounds`: two windows told apart by their size, the main window's visible frame under the
+  compositor, a click on a radio button inside the group, and a point inside a submenu resolving
+  to its item.
 - `modal.robot`: `dialog-modal`, on an instance of its own started with `--open-modal`.
 
 `scripts/platynui-robot-session.sh` hands the interpreter and entrypoint over as

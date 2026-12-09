@@ -70,8 +70,14 @@ Each widget carries a stable identity via `accessibleName` (surfaced as `@Name`
 on the AT-SPI / UIA tree — verified against the running app; `@Id` is a compound
 object path and is not used for locating). `objectName` is set too, for Qt-side
 tooling. The three child dialogs use **distinct sizes** so tests can assert they
-are pairwise different. Activating a dialog's "Click Me" button or a File-menu
-action reports its ident through the always-visible `last-action-<ident>` status
+are pairwise different. The main window also carries a menu bar (`main-menubar`
+with `menu-file` and its entries `menu-file-new`, `menu-file-open`,
+`menu-file-quit`) and a right-click context menu (`context-menu` with `ctx-cut`,
+`ctx-copy`, `ctx-paste` and the submenu `ctx-more`, which holds `ctx-sub-alpha`,
+`ctx-sub-beta` and the nested `ctx-deep` with `ctx-deep-item`). Activating a
+dialog's "Click Me" button or any menu action (File menu or context menu), or
+picking an `--in-view` tab or entry, reports its ident through the always-visible
+`last-action-<ident>` status
 label (`last-action-none` until the first activation) — a name-based observable
 that the activation really happened (for the dialog buttons: that the click
 landed inside the dialog), while every control keeps its stable name.
@@ -81,8 +87,11 @@ landed inside the dialog), while every control keeps its stable name.
 Wired into the real-provider lane under
 [`tests/acceptance/qt`](../../tests/acceptance/qt) (profile `real`, tags `acceptance` + `real`):
 `bounds.robot` (the regression + correctness checks), `interaction.robot` (click
-lands in the dialog), `modal.robot` (modal opened via `--open-modal`), `mdi.robot` (the MDI scenario) and
-`in_view.robot` (what of the scrolling tabs and the open popups can be seen, via `--in-view`). The
+lands in the dialog), `modal.robot` (modal opened via `--open-modal`), `mdi.robot` (the MDI scenario),
+`in_view.robot` (what of the scrolling tabs and the open popups can be seen, via `--in-view`),
+`menu.robot` (the namespace of the File-menu entries), `context_menu.robot` (finding the transient
+context menu and its submenus) and `hit_test.robot` (the element under the cursor in the main window,
+a dialog and a menu). The
 project interpreter + entrypoint are handed over via `PLATYNUI_TEST_APP_QT_PYTHON`
 / `PLATYNUI_TEST_APP_QT_MAIN` by `scripts/platynui-robot-session.sh` (Linux) and
 the `test-acceptance-windows` recipe (Windows); Robot Framework launches that

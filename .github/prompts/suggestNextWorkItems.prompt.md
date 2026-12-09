@@ -1,7 +1,7 @@
 ---
 name: suggestNextWorkItems
 description: Audit project documentation against actual code to find gaps and identify next work items.
-argument-hint: Look if there is a `docs` path in the workspace, if yes use this or specify the documentation folder or specific doc files to audit against the codebase.
+argument-hint: Defaults to `dev-docs/` (design and planning docs), `openspec/specs/` (specifications) and `openspec/changes/` (planned changes); `docs/` is user-facing. Or specify the documentation folder or specific doc files to audit against the codebase.
 ---
 Perform a comprehensive audit of the project by comparing its documentation, requirements, and plans against the actual codebase implementation.
 

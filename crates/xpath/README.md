@@ -25,8 +25,7 @@ Most contributors do not need to use this crate directly. Work here when you are
 Useful commands from the repository root:
 
 ```sh
-cargo nextest run -p platynui-xpath
-cargo test -p platynui-xpath
+just test-crate platynui-xpath
 ```
 
 ## More information

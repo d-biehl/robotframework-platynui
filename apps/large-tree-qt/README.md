@@ -28,7 +28,7 @@ through UI Automation on Windows and AT-SPI on Linux. The label
 ## The measurement
 
 ```sh
-uv run python apps/large-tree-qt/measure_snapshot_memory.py [--groups 50] [--items 20] [--runs 100] [--rounds 3]
+uv run --no-sync python apps/large-tree-qt/measure_snapshot_memory.py [--groups 50] [--items 20] [--runs 100] [--rounds 3]
 ```
 
 The script starts the app and waits until its widgets are on the tree. It finds
@@ -52,14 +52,18 @@ Private memory is read as follows:
 - **Linux:** anonymous and swapped memory from `/proc/self/smaps_rollup`.
 
 Run it against a release build (`just release=true build-native`): a debug build
-allocates differently.
+allocates differently. `--no-sync` keeps uv from replacing that build when it
+starts the script.
 
 **A flat result needs a positive control.** Run the same script with the
 interpreter of an environment whose native extension still leaks, for example a
-git worktree of an older commit with its own `uv sync` and build:
+git worktree of an older commit, set up and built in that worktree itself
+(`just bootstrap`, then a release build of the native module). `--project` makes
+uv use the worktree's environment, while the script path still resolves from the
+current checkout:
 
 ```sh
-<worktree>/.venv/Scripts/python apps/large-tree-qt/measure_snapshot_memory.py
+uv run --project <worktree> --no-sync python apps/large-tree-qt/measure_snapshot_memory.py
 ```
 
 On that build the discarded mode must grow clearly. Only then does a flat result
@@ -71,7 +75,7 @@ AT-SPI and enable Qt's accessibility:
 
 ```sh
 scripts/startxsession.sh -- scripts/platynui-robot-session.sh \
-    uv run python apps/large-tree-qt/measure_snapshot_memory.py
+    uv run --no-sync python apps/large-tree-qt/measure_snapshot_memory.py
 ```
 
 The same works with `scripts/startcompositor.sh` for the PlatynUI compositor.

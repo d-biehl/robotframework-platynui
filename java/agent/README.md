@@ -2,9 +2,10 @@
 
 The artifact PlatynUI loads **into a target JVM** so it can read the toolkit's own in-process model
 — the approach that gets past what native accessibility leaves on the table for Java UIs (see
-[`dev-docs/java-toolkits.md`](../../dev-docs/java-toolkits.md)). It is the foundation of the
-OpenSpec change `java-agent-core`; the per-toolkit tree readers land with the adapter changes
-(`provider-java-swing` first).
+[`dev-docs/java-toolkits.md`](../../dev-docs/java-toolkits.md)). Its behavior is specified in
+[`openspec/specs/java-agent/`](../../openspec/specs/java-agent/). It carries the Swing/AWT tree
+reader today; the SWT and JavaFX readers are planned in the OpenSpec changes `provider-java-swt`
+and `provider-java-javafx`.
 
 This is a **product**, not a fixture — which is why it lives under `java/` and not under `apps/`,
 where the Java test applications are.
@@ -85,7 +86,8 @@ fixtures under `apps/`).
 
 The product targets **Java 8 bytecode** (`--release 8`), and that is not nostalgia: enterprise Swing
 applications still run on 8, and an agent that cannot load there is useless for them. `-Xlint:all`
-plus `-Werror` are on — this code runs inside somebody else's process.
+(without the `options` category, which only warns about the old target) plus `-Werror` are on —
+this code runs inside somebody else's process.
 
 `just build-native` deliberately does **not** build this JAR and stays JDK-free. A missing JAR is a
 runtime diagnostic on the discovery path ("install `robotframework-platynui[java]`"), never a build

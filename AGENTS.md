@@ -4,11 +4,11 @@ This file is a short orientation layer for automated contributors. [README.md](R
 
 ## Quick Orientation
 
-PlatynUI is a cross-platform UI automation toolkit for Robot Framework, built on a Rust core with Python bindings. Two stacked workspaces share this repo.
+PlatynUI is a cross-platform UI automation toolkit for Robot Framework, built on a Rust core with Python bindings. A Rust and a Python workspace share this repo, next to self-contained Java, C, and PowerShell projects.
 
 - Rust workspace (`cargo`, crate names prefixed `platynui-`):
 	- `crates/core`, `crates/xpath`, `crates/runtime`, `crates/link`
-	- `crates/platform-{windows,linux-x11,linux,macos,mock}`
+	- `crates/platform-{windows,linux,linux-x11,linux-wayland,macos,mock}` (`platform-linux` = the mediator that picks the X11 or Wayland backend at runtime)
 	- `crates/provider-{windows-uia,java,java-jab,atspi,macos-ax,mock}` (`provider-java` = the single registered Java provider, a router over toolkit backends; `provider-java-jab` = its Java Access Bridge backend for Swing/AWT on Windows — a library crate, not a provider)
 	- `crates/java-agent` — JVM attach transport, handshake discovery and RPC client for the in-JVM Java agent; provider-neutral, depends on no other PlatynUI crate
 	- `crates/log-filter` (package `platynui-log-filter`) — the shared log-filter builder for the CLI, the Inspector and the Python extension
@@ -17,14 +17,18 @@ PlatynUI is a cross-platform UI automation toolkit for Robot Framework, built on
 	- `apps/inspector`, `apps/wayland-compositor`, `apps/wayland-compositor-ctl`, `apps/test-app-egui`, `apps/eis-test-client`, `apps/win32-test-window`
 - Java workspace (Gradle, self-contained per project):
 	- `java/agent` — the agent PlatynUI loads **into** a target JVM (a *product*; the Java *fixtures* live under `apps/`)
+	- `apps/test-app-swing` — the Swing fixture app (excluded from the Cargo workspace), driven by the Windows lane
 - Python/Robot workspace (`uv`):
 	- `src/PlatynUI` — Robot Framework library entry
 	- `packages/native` — Maturin bindings (`platynui_native._native`)
 	- `packages/cli`, `packages/inspector` — Python wrappers around the Rust binaries
 	- `packages/provider-java` — pure-data wheel carrying the Java agent JAR (no Rust; excluded from the Cargo workspace)
 	- `apps/test-app-qt`, `apps/test-app-qml`, `apps/test-app-gtk3`, `apps/test-app-gtk4` — Python fixture apps (PySide6, PyGObject; excluded from the Cargo workspace)
+	- `apps/large-tree-qt` — a Python measurement helper (a large Qt tree and the snapshot-memory script), not a fixture; excluded from the Cargo workspace
 - C fixture (no workspace, built with `make`):
 	- `apps/test-app-gtk2` — the GTK 2 fixture app (excluded from the Cargo workspace), run only on the RHEL 8 lane (`just test-acceptance-rhel8`: the `manylinux_2_28` wheels in a Rocky Linux 8.6 container)
+- PowerShell helper windows (no workspace, started by their suites):
+	- `apps/winforms-test-window`, `apps/wpf-test-window` — single-purpose WinForms and WPF windows for the Windows lane (excluded from the Cargo workspace)
 
 The Python native package (`packages/native`) is a Cargo workspace member (the root `Cargo.toml` has `members = ["crates/*", "apps/*", "packages/*"]`), so the workspace-wide gates — `just check` (`clippy --workspace`) and `just test` (`nextest --workspace`) — cover it; it is only *named* `platynui_native` (underscore) to follow Python conventions rather than the crates' `platynui-` prefix. `packages/provider-java` is the exception: it holds no Rust and is `exclude`d from the Cargo workspace. Platform/provider status (which OS is real, stub, or experimental, and which backend implements each capability) is in the platform support matrix of [`dev-docs/architecture.md`](dev-docs/architecture.md#platform-support-matrix) — consult it before promising behavior.
 
@@ -43,6 +47,8 @@ The Python native package (`packages/native`) is a Cargo workspace member (the r
 	- The Rust/Python boundary lives in `packages/native`; see [`dev-docs/python-bindings.md`](dev-docs/python-bindings.md).
 	- Robot Framework surface state, incl. the `PlatynUI` vs `PlatynUI.BareMetal` situation: [`dev-docs/python-library-design.md`](dev-docs/python-library-design.md), [`dev-docs/python-migration-status.md`](dev-docs/python-migration-status.md).
 	- Writing/reviewing Robot Framework suites: follow the `robot-test-style` skill (`.claude/skills/robot-test-style/SKILL.md`) — the authoring checklist for [`dev-docs/testing-strategy.md`](dev-docs/testing-strategy.md) §2.5/§2.6.
+- Specs and planned changes:
+	- Owning paths: `openspec/specs/` (current behavior), `openspec/changes/` (proposed and in-progress changes); the workflow is in CONTRIBUTING.md ("Planning larger changes with OpenSpec"), the artifact rules in `openspec/config.yaml`.
 - Docs:
 	- Owning paths: `dev-docs/` (developer & design docs), `docs/` (user-facing documentation), root Markdown files.
 

@@ -97,7 +97,7 @@ Library    PlatynUI.BareMetal
 Create A Report
     Pointer Click    Window[@Name="Editor"]//Button[@Name="New"]
     Keyboard Type    ${None}    Q3 Report
-    Get Attribute    Window[@Name="Editor"]//Button[@Name="Save"]    IsEnabled    ==    ${True}
+    Get Attribute Value    Window[@Name="Editor"]//Button[@Name="Save"]    IsEnabled    ==    ${True}
     Take Screenshot
 ```
 

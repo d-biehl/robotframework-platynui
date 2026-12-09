@@ -8,7 +8,8 @@ Web Start target imposes — a `JNLPSecurityManager` and a per-application AWT
 This is a **manual** harness, deliberately outside the test lanes: it needs a
 73 MB installer and a JVM download, which is not something CI can carry. The
 automated coverage models both conditions with a plain JVM instead (see the
-`java-agent-web-start` change). That model is only worth what its last
+archived OpenSpec change
+[`java-agent-web-start`](../../openspec/changes/archive/2026-09-27-java-agent-web-start/)). That model is only worth what its last
 comparison against reality was worth — which is what this harness is for. Run it
 when the agent's loading or threading changes, not on every commit.
 

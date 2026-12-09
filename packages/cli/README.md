@@ -31,13 +31,14 @@ platynui-cli highlight "//control:Button[@Name='OK']" --duration-ms 1200
 platynui-cli screenshot screen.png
 ```
 
-Useful command groups include `query`, `snapshot`, `watch`, `focus`, `window`, `pointer`, and `keyboard`. Run `platynui-cli --help` or `platynui-cli <command> --help` for the current command syntax.
+The commands are `list-providers`, `info`, `query`, `snapshot`, `watch`, `highlight`, `screenshot`, `focus`, and `element-at-point`, and the command groups `window`, `pointer`, and `keyboard`. Run `platynui-cli --help` or `platynui-cli <command> --help` for the current command syntax.
 
 ## Notes
 
 - On Linux, make sure the accessibility stack is enabled and AT-SPI is running.
 - Use `--format json` on commands that support it when scripts need stable output.
 - Keyboard sequences use the same `<Ctrl+C>` style syntax as the Python and Robot layers.
+- `--log-level debug`, or the environment variable `PLATYNUI_LOG_LEVEL`, shows more diagnostics on stderr; the default is `warn`.
 
 ## More information
 

@@ -41,8 +41,8 @@ The blueprint core tier under the canonical names (§5.1): `button-basic` +
 `image-basic` (`Image` from `icon.png`), `combobox-basic` (+`combo-item-1..3`),
 `list-basic` (+`list-item-1..5`), `tree-basic` (three levels, `tree-node-*`),
 `main-menubar` with `menu-file`, `menu-edit` (+submenu `menu-edit-more` with
-`menu-edit-sub-*`), and `menu-help`, `context-menu` (+`ctx-*`, submenu
-`ctx-more`), `dialog-modeless` (a **native child `Window`**) and `dialog-modal`
+`menu-edit-sub-*`), and `menu-help`, the context menu (no container name, see
+*popup container naming* below; items `ctx-*`, submenu `ctx-more`), `dialog-modeless` (a **native child `Window`**) and `dialog-modal`
 (an **in-scene modal `Dialog`**, opened via `--open-modal`) — each dialog with
 `<ident>-label` and `<ident>-button`. Activating any menu item or dialog button
 reports its ident through the always-visible last-action label; no control ever

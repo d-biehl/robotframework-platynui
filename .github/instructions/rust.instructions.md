@@ -26,13 +26,12 @@ These instructions are based on [The Rust Book](https://doc.rust-lang.org/book/)
 
 - Use modules (`mod`) and public interfaces (`pub`) to encapsulate logic.
 - Handle errors properly using `?`, `match`, or `if let`.
-- Use `serde` for serialization and `thiserror` or `anyhow` for custom errors.
+- Use `serde` for serialization. Library crates return typed `thiserror` errors as described in `dev-docs/error-handling.md`; `anyhow` is for binaries only.
 - Implement traits to abstract services or external dependencies.
-- Structure async code using `async/await` and `tokio` or `async-std`.
+- Structure async code with `async/await` on the stack already in use (zbus with `async-io` and `futures-lite`); do not add another async runtime.
 - Prefer enums over flags and states for type safety.
 - Use builders for complex object creation.
 - Split binary and library code (`main.rs` vs `lib.rs`) for testability and reuse.
-- Use `rayon` for data parallelism and CPU-bound tasks.
 - Use iterators instead of index-based loops as they're often faster and safer.
 - Use `&str` instead of `String` for function parameters when you don't need ownership.
 - Prefer borrowing and zero-copy operations to avoid unnecessary allocations.
@@ -61,7 +60,7 @@ These instructions are based on [The Rust Book](https://doc.rust-lang.org/book/)
 ## Code Style and Formatting
 
 - Follow the Rust Style Guide and use `rustfmt` for automatic formatting.
-- Keep lines under 100 characters when possible.
+- Line length is rustfmt's (`max_width = 120` in `rustfmt.toml`); format with `just fmt`.
 - Place function and struct documentation immediately before the item using `///`.
 - Use `cargo clippy` to catch common mistakes and enforce best practices.
 
@@ -103,9 +102,9 @@ Eagerly implement common traits where appropriate:
 - Write comprehensive unit tests using `#[cfg(test)]` modules.
 - Use test modules alongside the code they test (`mod tests { ... }`).
 - Write integration tests in `tests/` directory with descriptive filenames.
-- Write clear and concise comments for each function, struct, enum, and complex logic.
+- Prefer clear names and focused docs over broad comments; comment complex logic and the reasons behind it.
 - Ensure functions have descriptive names and include comprehensive documentation.
-- Document all public APIs with rustdoc (`///` comments) following the [API Guidelines](https://rust-lang.github.io/api-guidelines/).
+- Document public APIs meant for external use with rustdoc (`///` comments) following the [API Guidelines](https://rust-lang.github.io/api-guidelines/).
 - Use `#[doc(hidden)]` to hide implementation details from public documentation.
 - Document error conditions, panic scenarios, and safety considerations.
 - Examples should use `?` operator, not `unwrap()` or deprecated `try!` macro.
@@ -126,7 +125,7 @@ Before publishing or reviewing Rust code, ensure:
 - [ ] **Naming**: Follows RFC 430 naming conventions
 - [ ] **Traits**: Implements `Debug`, `Clone`, `PartialEq` where appropriate
 - [ ] **Error Handling**: Uses `Result<T, E>` and provides meaningful error types
-- [ ] **Documentation**: All public items have rustdoc comments with examples
+- [ ] **Documentation**: Public items meant for external use have focused rustdoc comments
 - [ ] **Testing**: Comprehensive test coverage including edge cases
 
 ### Safety and Quality
@@ -134,4 +133,4 @@ Before publishing or reviewing Rust code, ensure:
 - [ ] **Performance**: Efficient use of iterators, minimal allocations
 - [ ] **API Design**: Functions are predictable, flexible, and type-safe
 - [ ] **Future Proofing**: Private fields in structs, sealed traits where appropriate
-- [ ] **Tooling**: Code passes `cargo fmt`, `cargo clippy`, and `cargo nextest run`
+- [ ] **Tooling**: Code passes `just check` and `just test` (or `just test-crate <package>`)

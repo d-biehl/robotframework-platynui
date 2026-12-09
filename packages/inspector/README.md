@@ -19,6 +19,8 @@ uv pip install --pre platynui-inspector
 pip install --pre platynui-inspector
 ```
 
+For Java applications (Swing/AWT on Windows), install the `[java]` extra, for example `uv tool install --prerelease allow "platynui-inspector[java]"`.
+
 Windows and Linux are the active targets. macOS packages currently contain stub backend support.
 
 ## Run
@@ -60,19 +62,19 @@ The inspector ships with both `wgpu` and `glow` renderers. `wgpu` is the default
 Command-line options take precedence over environment variables:
 
 ```sh
-platynui-inspector --renderer glow --glow-hardware-acceleration off
+platynui-inspector --renderer glow --glow-hardware-acceleration required
 ```
 
 Equivalent environment variables:
 
 ```sh
 PLATYNUI_INSPECTOR_RENDERER=glow
-PLATYNUI_INSPECTOR_GLOW_HARDWARE_ACCELERATION=off
+PLATYNUI_INSPECTOR_GLOW_HARDWARE_ACCELERATION=required
 ```
 
 Supported renderer values are `wgpu` and `glow`. Supported glow hardware acceleration values are `required`, `preferred`, and `off`.
 
-The glow hardware acceleration setting applies to the `glow` renderer only. When `glow` is selected, `off` is treated as a best-effort request. Some Windows systems do not expose a software-only OpenGL configuration, so the inspector falls back to `preferred` instead of failing during window creation.
+The glow hardware acceleration setting applies to the `glow` renderer only. `off` is accepted, but the `glow` renderer cannot reliably force software OpenGL, so the inspector always runs it as `preferred` and logs a warning.
 
 The `wgpu` renderer does not use the glow hardware acceleration setting. It can be influenced through the environment variables supported by `wgpu` itself:
 
@@ -81,13 +83,17 @@ WGPU_POWER_PREF=low      # low, high, or none
 WGPU_BACKEND=dx12        # comma-separated: dx12, vulkan, gl, metal
 ```
 
-`WGPU_POWER_PREF` changes adapter preference, such as low-power versus high-performance devices. `WGPU_BACKEND` limits which graphics backends `wgpu` may try. These settings do not force pure software rendering, but they are useful when diagnosing virtual machine or driver-specific rendering behavior.
+`WGPU_POWER_PREF` changes adapter preference, such as low-power versus high-performance devices; on Windows it has no effect, because the inspector chooses the adapter itself (see below). `WGPU_BACKEND` limits which graphics backends `wgpu` may try. These settings do not force pure software rendering, but they are useful when diagnosing virtual machine or driver-specific rendering behavior.
 
 On Windows, the inspector uses Vulkan or DX12 by default, with Vulkan preferred when available. OpenGL is not tried automatically because it can make startup noticeably slower on some systems. If you need to test OpenGL anyway, start the inspector with `WGPU_BACKEND=gl`.
 
+### Diagnostics
+
+`--log-level off|error|warn|info|debug|trace`, or the environment variable `PLATYNUI_LOG_LEVEL`, sets how much the inspector prints to the terminal; the default is `warn`.
+
 ## Notes
 
-- On Linux/X11, make sure accessibility is enabled and AT-SPI is running.
+- On Linux, make sure accessibility is enabled and AT-SPI is running. In a Wayland session other than the PlatynUI compositor, the inspector shows the tree and runs queries, but the live picker is not available.
 - On Windows, UIA is available by default, but elevated applications may require matching privileges.
 - If a highlighted element is missing or empty, the application may not expose usable bounds through the platform backend.
 

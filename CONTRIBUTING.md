@@ -28,7 +28,7 @@ This creates `.venv`, or brings it up to date, with an exact `uv sync`: the dev 
 
 ## 2) Project layout (quick orientation)
 
-- Rust workspace in `crates/*`, `apps/*`, and `packages/*` (core, xpath, runtime, providers/platforms, cli, inspector, and the crates behind the native, CLI, and Inspector wheels); the Python and Java test apps under `apps/` and `packages/provider-java` are excluded (`Cargo.toml`).
+- Rust workspace in `crates/*`, `apps/*`, and `packages/*` (core, xpath, runtime, providers/platforms, cli, inspector, and the crates behind the native, CLI, and Inspector wheels); the Python, C, Java, and PowerShell test apps under `apps/` and `packages/provider-java` are excluded (`Cargo.toml`).
 - Python packages in `packages/*` (native bindings, CLI, inspector, and `provider-java`, a pure-data wheel with no Rust in it) and RF library entry in `src/PlatynUI`.
 - Java products in `java/*` — currently `java/agent`, the agent PlatynUI loads **into** a target JVM. Self-contained Gradle project; not a Cargo crate. (Java *fixtures* live under `apps/`, not here.)
 - Developer, design, and planning docs live under `dev-docs/` ([index](dev-docs/README.md)); `docs/` is reserved for user-facing documentation; some crates keep component-local `docs/` directories. Which backend implements what on each platform is in the [platform support matrix](dev-docs/architecture.md#platform-support-matrix).
@@ -66,7 +66,7 @@ openspec validate <name>    # check a change before committing it
 openspec archive <name>     # when it is done: merge its specs into openspec/specs/, move it to openspec/changes/archive/
 ```
 
-In Claude Code and GitHub Copilot, the `opsx` commands (`.claude/commands/opsx/`, `.github/prompts/opsx-*.prompt.md`) walk through the same steps. Commits that touch only OpenSpec artifacts use the scope `openspec`, for example `docs(openspec): propose …`.
+In Claude Code and GitHub Copilot, the `openspec-*` agent skills (`.agents/skills/`, linked into `.claude/skills/`) walk through the same steps; each also answers to its short `opsx` name, for example "opsx propose". Commits that touch only OpenSpec artifacts use the scope `openspec`, for example `docs(openspec): propose …`.
 
 ## 4) Branching, commits, and PRs
 
@@ -99,15 +99,15 @@ Common recipes:
 | Format, lint, and type-check | `just check` | Runs `just fmt` (rewrites Rust files in place), `just clippy`, `just ruff`, and `just mypy`. |
 | Format Rust code | `just fmt` | `cargo fmt --all`; rewrites files in place. |
 | Check Rust formatting | `just fmt-check` | Fails on unformatted Rust code without touching files; the commit hook and CI run this one. |
-| Rust lints | `just clippy` | Clippy over the whole workspace with warnings as errors, for the host OS only; CI runs it on Linux and Windows. |
+| Rust lints | `just clippy` | Clippy over the whole workspace with warnings as errors, for the host OS only; on Linux also `platynui-platform-linux` without its `wayland` feature, the form the `manylinux_2_28` wheels build. CI runs it on Linux and Windows. |
 | Python lints | `just ruff` | `ruff check` over the paths in `[tool.ruff] include`; lints only, does not format. |
 | Python type check | `just mypy` | Strict mypy over `[tool.mypy] files`, plus one run per Python test app, because they all share the module name `main`. |
-| Rust tests | `just test` | Runs the Rust workspace test suite via nextest. |
+| Rust tests | `just test` | Runs the Rust workspace test suite via nextest; on Linux also `platynui-platform-linux` without its `wayland` feature, as for `just clippy`. |
 | One Rust crate | `just test-crate platynui-xpath` | Replace the package name as needed. |
 | Python tests | `just test-python` | Builds the native package with `mock-provider`, which stays installed (§8), then runs pytest. |
 | BareMetal RF (mock) tests | `just test-baremetal` | Robot suites under `tests/BareMetal` against the built-in mock tree (`mock` profile); builds `mock-provider`, no display needed. Extra arguments are appended to `robotcode --profile mock run`. |
 | Rust and Python tests | `just test-all` | Runs `just test` and `just test-python`. |
-| Acceptance tests | `just test-acceptance` | Real-provider suites under `tests/acceptance` (egui, Inspector, Qt Widgets, and Qt Quick; Windows adds Swing and the Win32 test window) against the non-mock build. Linux: compositor, X11, then X11 without a window manager — like any `just` dependency chain it stops at the first failing lane. See §8 for backends, headless, CI, and the Windows prerequisites. |
+| Acceptance tests | `just test-acceptance` | Real-provider suites under `tests/acceptance` (egui, Inspector, Qt Widgets, and Qt Quick; Linux adds GTK 3 and GTK 4, Windows adds Swing, the Win32 test window, and the WinForms and WPF windows) against the non-mock build. The GTK 2 suites run only in `just test-acceptance-rhel8`. Linux: compositor, X11, then X11 without a window manager — like any `just` dependency chain it stops at the first failing lane. See §8 for backends, headless, CI, and the Windows prerequisites. |
 | Robot run summary | `just test-summary` | Prints a Markdown summary of the latest Robot Framework run from `results/output.xml`. It has no build step of its own, but its `uv run` syncs `.venv` first. Extra arguments go to `robotcode results summary`; CI appends it to the job summary. |
 | Full local gate | `just pre-commit` | Runs bootstrap, checks, Rust tests, and pytest — not `just test-baremetal` or an acceptance lane; the `pre-push` hook runs it on every push. Leaves the `mock-provider` build installed and `platynui-provider-java` removed. |
 | Cross-target gate | `just pre-commit-cross` | Linux-only; adds Windows and macOS ARM cargo check/clippy passes. |
@@ -184,7 +184,7 @@ PID-namespace checks cover the deployment in which PlatynUI and the application 
 | X11 own-window decision | `just test-x11-pidns` | Needs `Xvfb`. |
 | Wayland compositor identification | `just test-wayland-pidns` | The CLI in a sibling namespace of the compositor, through `scripts/wayland-sidecar-harness.sh`. Needs `dbus-run-session`, the AT-SPI binaries and PyGObject with libatspi's typelib. |
 
-Test app recipes (the applications the acceptance lanes drive; the Qt, QML, GTK, and Swing apps have READMEs with the details):
+Test app recipes (the applications the acceptance lanes drive; each app under `apps/` has a README with the details):
 
 | Goal | Recipe | Notes |
 |---|---|---|
@@ -196,7 +196,7 @@ Test app recipes (the applications the acceptance lanes drive; the Qt, QML, GTK,
 | Swing runtime smoke | `just test-test-app-swing-runtimes` | Builds the app, then starts it on the provisioned Java 8 and JDK 21 with `--auto-close 3`; a failure on either runtime fails the recipe. |
 | 32-bit Win32 test window | `just build-win32-test-window-x86` | Windows only; builds `apps/win32-test-window` for `i686-pc-windows-msvc`, the 32-bit process of the process-attribute suite and the native-menu window of the Win32 suites. Prerequisites in §8. |
 
-The Qt Widgets and egui apps have no run recipe: start the Qt app as [`apps/test-app-qt/README.md`](apps/test-app-qt/README.md) shows, and the egui app with `cargo run -p platynui-test-app-egui`.
+The Qt Widgets and egui apps have no run recipe: start the Qt app as [`apps/test-app-qt/README.md`](apps/test-app-qt/README.md) shows, and the egui app with `cargo run -p platynui-test-app-egui`. The GTK 2 app is a C program built with `make` ([`apps/test-app-gtk2/README.md`](apps/test-app-gtk2/README.md)), and the WinForms and WPF windows are PowerShell scripts that their suites start themselves.
 
 Java agent recipes (see [`java/agent/README.md`](java/agent/README.md)):
 
@@ -361,7 +361,7 @@ Rust:
 - Use `cargo nextest` through `just` recipes for normal local runs.
 
 Python / RF mock lane:
-- Python tests live under `tests/PlatynUI` and `packages/native/tests`; the deterministic RF mock suites live under `tests/BareMetal`. Run them with `just test-python` (pytest) and `just test-baremetal` (RF mock) — both build the `mock-provider` native package first.
+- Python tests live under `tests/PlatynUI`, `packages/native/tests`, and `tests/publishing` (the release and changelog scripts); the deterministic RF mock suites live under `tests/BareMetal`. Run them with `just test-python` (pytest) and `just test-baremetal` (RF mock) — both build the `mock-provider` native package first.
 - Tests that call `Runtime.new_with_mock()` (or import the library with `use_mock`) need that `mock-provider` build, or they error.
 - Both recipes leave that build installed, as do `just test-all` and `just pre-commit` (and so every push); run `just build-native` before real-desktop work — the acceptance recipes do it themselves.
 
@@ -378,7 +378,7 @@ End‑to‑end / acceptance:
   | `just shell-rhel8` | Linux — the same container and session as `test-acceptance-rhel8`, but an interactive shell instead of the suites, for debugging: the GTK 2 fixture is built (`$PLATYNUI_TEST_APP_GTK2_BIN`), `GTK_MODULES` is set, and `robot`, `robotcode`, `platynui-cli` and `platynui-inspector` from the wheels are on `PATH`. `/src` is the repository, read-only; `/results` is `results/`. |
   | `just test-acceptance-windows` | Windows — on the native desktop (UIA and Java providers), no isolated session. Before the Robot suites it builds the egui app, the Inspector, the Swing test app, the 32-bit Win32 window, and the agent JAR, then runs the agent's JUnit tests and the ignored live checks of `platynui-provider-java`, `platynui-java-agent`, and `platynui-process`. |
 
-  Each recipe runs its lane profile — `real-wayland`, `real-x11`, `real-x11-bare`, `real-rhel8` or `real-windows` — which excludes suites tagged for other platforms (`platform:*`, see `robot.toml`); `real-rhel8` instead selects only the suites tagged `platform:rhel8`. On Linux the profile's `wrapper` also brings the isolated session up, and extra arguments are appended to `robotcode --profile real-wayland|real-x11 run`, e.g. `just test-acceptance-compositor --suite '*.Egui.WindowActivation'`. Robot Framework matches suite names normalized (spaces dropped), and `just` does not keep shell quoting when it forwards the arguments, so write names without spaces. On Windows extra arguments replace the default `--profile real-windows run` entirely.
+  Each recipe runs its lane profile — `real-wayland`, `real-x11`, `real-x11-bare`, `real-rhel8` or `real-windows` — which excludes suites tagged for other platforms (`platform:*`, see `robot.toml`); `real-rhel8` instead selects only the suites tagged `platform:rhel8`. On Linux the profile's `wrapper` also brings the isolated session up, and extra arguments are appended to `robotcode --profile <lane profile> run`, e.g. `just test-acceptance-compositor --suite '*.Egui.WindowActivation'`. Robot Framework matches suite names normalized (spaces dropped), and `just` does not keep shell quoting when it forwards the arguments, so write names without spaces. On Windows extra arguments replace the default `--profile real-windows run` entirely.
 - **Windows: the lane needs the 32-bit Rust target.** `just test-acceptance-windows` builds `apps/win32-test-window` for 32-bit x86, the 32-bit process of the process-attribute suite and the native-menu window of the Win32 suites (`just build-win32-test-window-x86`). Install the target once with `rustup target add i686-pc-windows-msvc`. The MSVC x86 libraries come with the "x64/x86 build tools" of Visual Studio's C++ workload. Linux needs neither: the window never runs there, and the Linux cross checks compile it for Windows x64.
 - **Windows: the lane also needs Java and the installed agent package.** It builds the Swing test app and the agent JAR with their Gradle wrappers, which need a `java` 8 or newer on `PATH` (and network access on the first build). Its Rust live checks get the freshly built JAR through `PLATYNUI_JAVA_AGENT_JAR`, and its delivery checks copy that JAR into `packages/provider-java` on the way, so an editable install serves it to the Robot suites as well. The recipe does not install `platynui-provider-java` itself: run `just install-provider-java` before the lane, and again after every `just bootstrap` or push. Without the package the agent suites (`tests/acceptance/swing/agent_*.robot` and `tests/acceptance/swing/process_attributes.robot`) fail waiting for `@Technology = "JavaAgent"`.
 - **Headless / CI.** `headless=true` runs the Linux backends with no visible window (default under `CI`); it needs a GPU render node or Mesa software GL so egui can draw.
