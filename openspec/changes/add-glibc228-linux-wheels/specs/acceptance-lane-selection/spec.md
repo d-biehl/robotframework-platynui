@@ -76,7 +76,7 @@ Acceptance suites and tests SHALL declare behavior that needs the RHEL 8 lane's 
 #### Scenario: The other X11 lanes keep icewm
 
 - **WHEN** `scripts/startxsession.sh` runs without `--window-manager`
-- **THEN** it starts icewm, as before, and `--no-window-manager` still starts none
+- **THEN** it starts icewm, and with `--no-window-manager` it starts none
 - **NOTE** Verified by the `real-x11` and `real-x11-bare` lanes, which pass unchanged.
 
 #### Scenario: An unknown window manager fails before the session

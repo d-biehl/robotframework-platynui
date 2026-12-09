@@ -76,7 +76,7 @@ The tree row, the node entry in the XPath result list and the header of the attr
 
 ### Requirement: The namespace prefix of a label is drawn dimmed
 
-Where the Inspector draws a node label (tree row, node result, attributes panel header), it SHALL draw the namespace prefix including its colon in the weak text colour and the rest of the label as before. The text of the label SHALL stay unchanged: copied text and the label's accessible name SHALL be the full label including the prefix.
+Where the Inspector draws a node label (tree row, node result, attributes panel header), it SHALL draw the namespace prefix including its colon in the weak text colour and the rest of the label in the text colour of that place. The text of the label SHALL stay unchanged: copied text and the label's accessible name SHALL be the full label including the prefix.
 
 #### Scenario: The item prefix is dimmed
 

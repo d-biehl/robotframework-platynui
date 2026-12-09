@@ -53,7 +53,7 @@ When the Inspector cannot create its PlatynUI runtime, it SHALL report the failu
 - **THEN** it SHALL exit with code 1
 - **AND** its standard error SHALL contain exactly one line that starts with `Error: cannot create the PlatynUI runtime: `, followed by the runtime's reason
 - **AND** no other line SHALL repeat that reason, and no line SHALL report a panic
-- **NOTE:** Automated on Linux by running the built binary. Before this change the Inspector panics here with exit code 101.
+- **NOTE:** Automated on Linux by running the built binary.
 
 ### Requirement: On Windows, a release build started from a terminal prints there while it starts
 

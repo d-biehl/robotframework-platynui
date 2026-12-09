@@ -30,5 +30,5 @@ The AT-SPI provider SHALL ask an element for its extents only when the element's
 
 - **GIVEN** the GTK 2, GTK 3, GTK 4, Qt and egui fixtures
 - **WHEN** their acceptance suites run
-- **THEN** they SHALL pass as before the change, clicks and `IsInView` checks included
+- **THEN** they SHALL pass, clicks and `IsInView` checks included
 - **NOTE** Real providers only: the RHEL 8 lane, the X11 lane and the compositor lane.

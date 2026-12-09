@@ -22,7 +22,7 @@ For every node of every provider, `pattern_by_name` SHALL return an instance of 
 - **GIVEN** the test window of the UI Automation tests (a child process shows it off screen, with three standard buttons) and every node listed below it
 - **WHEN** the check runs on each
 - **THEN** it SHALL report no issue
-- **NOTE:** Real provider only, `just test` on a Windows host. Fails before this change on every button.
+- **NOTE:** Real provider only, `just test` on a Windows host.
 
 #### Scenario: The Java backends conform
 

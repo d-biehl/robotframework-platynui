@@ -18,7 +18,7 @@ The windows-uia provider SHALL advertise the window capability patterns (Activat
 - **GIVEN** one of the test window's buttons, a child window with a native window handle of its own
 - **WHEN** `pattern_by_name` is called for each of the eight window capability patterns
 - **THEN** none SHALL return an instance, and none of them SHALL be in its `SupportedPatterns`
-- **NOTE:** Real provider only. Fails before this change, when every element yields every instance.
+- **NOTE:** Real provider only.
 
 #### Scenario: No element below the window serves a window pattern
 
@@ -36,4 +36,4 @@ With the window capability patterns gated on the window surface, the window of a
 - **GIVEN** a button listed from the test window, which keeps its parent alive
 - **WHEN** the nearest ancestor-or-self that yields an Activatable instance is looked up, as the runtime does to bring an element to the front, and when `top_level_or_self` is called on the button
 - **THEN** both SHALL be the test window, and the button itself SHALL yield no Activatable instance
-- **NOTE:** Real provider only. The ancestor lookup fails before this change, when it returns the button.
+- **NOTE:** Real provider only.

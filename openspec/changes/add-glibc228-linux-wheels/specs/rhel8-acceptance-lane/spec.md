@@ -74,7 +74,7 @@ CI SHALL run the lane on x86_64 and on aarch64 after the wheels of the run are b
 
 ### Requirement: The local lane runs visibly on a desktop
 
-Run locally on a host with an X display, and without `headless=true`, the lane SHALL show its X11 session in a Xephyr window on that display, so a developer can watch the GTK 2 suites. With `headless=true`, without an X display, and in CI, it SHALL run in Xvfb as before. The suites' results SHALL not depend on which of the two it uses.
+Run locally on a host with an X display, and without `headless=true`, the lane SHALL show its X11 session in a Xephyr window on that display, so a developer can watch the GTK 2 suites. With `headless=true`, without an X display, and in CI, it SHALL run in Xvfb. The suites' results SHALL not depend on which of the two it uses.
 
 #### Scenario: A desktop run opens a visible session
 

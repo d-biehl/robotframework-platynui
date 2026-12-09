@@ -22,4 +22,4 @@ For a toolkit whose controls are themselves native windows (SWT), boolean `windo
 
 #### Scenario: No agent keeps the native representation
 - **WHEN** an SWT shell's JVM has no agent
-- **THEN** the native provider serves the shell and all its controls exactly as before — the agent provider claims nothing
+- **THEN** the native provider serves the shell and all its controls, and the agent provider claims nothing

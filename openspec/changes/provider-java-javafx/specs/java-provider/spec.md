@@ -18,5 +18,5 @@ On Windows, the Java provider SHALL claim an FX window it serves via the agent b
 
 #### Scenario: Java provider claims an FX window on Windows
 - **WHEN** an FX window's JVM has the agent loaded and FX's native UIA tree is also visible
-- **THEN** the window resolves through the agent backend and only one representation appears (UIA skips the claimed window); without an agent, UIA serves it exactly as before
+- **THEN** the window resolves through the agent backend and only one representation appears (UIA skips the claimed window); without an agent, UIA serves it
 - **NOTE:** Real provider only: requires the FX fixture with the agent loaded; runs in an acceptance lane.

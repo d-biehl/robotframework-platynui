@@ -17,7 +17,7 @@ The PlatynUI Wayland compositor SHALL expose the seat keyboard's current modifie
 
 ### Requirement: The Inspector live picker works under the PlatynUI compositor
 
-The Inspector's live mouse picker SHALL be available under the PlatynUI compositor: its modifier observation SHALL use the compositor's modifier state, and its reader selection SHALL prefer the compositor path when the session provides a PlatynUI control socket — never binding to a leaked host X11 `DISPLAY` in that case. Pointer position continues to come from the existing compositor query. On X11 and Windows the picker SHALL keep its current behavior.
+The Inspector's live mouse picker SHALL be available under the PlatynUI compositor: its modifier observation SHALL use the compositor's modifier state, and its reader selection SHALL prefer the compositor path when the session provides a PlatynUI control socket — never binding to a leaked host X11 `DISPLAY` in that case. Pointer position SHALL come from the compositor's pointer query. On X11 and Windows the picker SHALL read the modifier state as `inspector-live-mouse-picker` specifies.
 
 #### Scenario: The picker is enabled and picks under the compositor
 

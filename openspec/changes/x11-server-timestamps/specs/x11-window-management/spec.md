@@ -26,18 +26,18 @@ With a window manager, the X11 backend SHALL put the X server's current time in 
 - **THEN** Mutter SHALL show workspace 2, and the target window SHALL be the active window
 - **NOTE** Real window manager only; checked once under Mutter 3.32 (RHEL 8 lane) and the host's current Mutter. No keyword moves a window between workspaces, so a scratch script moves it and `platynui-cli window --activate` activates it.
 
-#### Scenario: A window manager that ignores the timestamp behaves as before
+#### Scenario: A window manager that ignores the timestamp still activates and closes windows
 
 - **GIVEN** the X11 lane with IceWM
 - **WHEN** the egui window activation and auto-activation suites run, and a window is closed through `platynui-cli window --close`
-- **THEN** the suites SHALL pass as before the change, and the window SHALL close
+- **THEN** the suites SHALL pass, and the window SHALL close
 - **NOTE** Real window manager only: the suites on the `real-x11` profile; the close checked once, because no suite closes a window with a window manager on X11.
 
 #### Scenario: A server without the time counter gets timestamp 0
 
 - **GIVEN** an X server whose SYNC extension is missing, or lists no `SERVERTIME` counter
 - **WHEN** a window is activated with a window manager
-- **THEN** `_NET_ACTIVE_WINDOW` SHALL be sent with timestamp `0`, and activation SHALL go on as before the change
+- **THEN** `_NET_ACTIVE_WINDOW` SHALL still be sent, with timestamp `0`, and the activation SHALL NOT fail for lack of a time
 - **NOTE** Unit test of the counter lookup and the message data. A real server without SYNC cannot be staged: Xvfb keeps SYNC even when started with `-extension SYNC`.
 
 #### Scenario: The counter's 64-bit value becomes a 32-bit X timestamp

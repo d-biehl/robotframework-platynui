@@ -15,7 +15,7 @@ The Windows keyboard SHALL type every character of a keyboard sequence as that c
 - **GIVEN** the egui test app on Windows, with its text field `input-name`
 - **WHEN** `Keyboard Type` types `<Ctrl+A>a😀z` into the field (the emoji is U+1F600, written `\U0001F600` in Robot Framework test data)
 - **THEN** the field's `control:Text` SHALL become `a😀z`
-- **NOTE:** Real provider only, on the Windows lane (the test is tagged `platform:windows`). Before this change the field reads `a`, U+F600 and `z`.
+- **NOTE:** Real provider only, on the Windows lane (the test is tagged `platform:windows`).
 
 #### Scenario: The standard Windows edit control receives the character
 
@@ -44,7 +44,7 @@ The Windows keyboard SHALL type a character of the Basic Multilingual Plane thro
 
 - **GIVEN** the Windows keyboard
 - **WHEN** it resolves the character `A`, the character `ä` and the key name `Escape`
-- **THEN** `A` SHALL resolve to the key the keyboard layout assigns it, `ä` to the layout's key or, without one, to Unicode input of U+00E4, and `Escape` to its virtual key, as before this change
+- **THEN** `A` SHALL resolve to the key the keyboard layout assigns it, `ä` to the layout's key or, without one, to Unicode input of U+00E4, and `Escape` to its virtual key
 - **NOTE:** Unit tests on a Windows host; the existing tests of the keyboard stay green.
 
 ### Requirement: Input that Windows refuses fails with the operating system's error
@@ -57,7 +57,7 @@ When Windows refuses to insert a keyboard or pointer event, the action SHALL fai
 - **WHEN** the Windows keyboard sends a key press from that thread
 - **THEN** it SHALL fail with a platform error that names `SendInput` and gives the Win32 error code
 - **AND** it SHALL NOT fail with the "not ready" error
-- **NOTE:** Real Windows only, `just test-crate platynui-platform-windows` on a Windows host. The test creates a desktop of its own, so nothing reaches the user's desktop. Before this change it fails with "not ready".
+- **NOTE:** Real Windows only, `just test-crate platynui-platform-windows` on a Windows host. The test creates a desktop of its own, so nothing reaches the user's desktop.
 
 #### Scenario: A pointer press that Windows refuses fails with the Win32 error
 
@@ -94,7 +94,7 @@ A refused insertion SHALL be recorded at debug with the Win32 error code, read b
 
 ### Requirement: Input is checked against the integrity level of the process that receives it
 
-The Windows platform SHALL check the integrity level of the process that receives input before it sends the input: before a keyboard sequence starts, the process of the foreground window; before a pointer button is pressed or the wheel is scrolled, the process of the window under the pointer. Pointer moves SHALL NOT be checked. The check SHALL only report: the input SHALL be sent as before, and the action SHALL succeed or fail as the sending does.
+The Windows platform SHALL check the integrity level of the process that receives input before it sends the input: before a keyboard sequence starts, the process of the foreground window; before a pointer button is pressed or the wheel is scrolled, the process of the window under the pointer. Pointer moves SHALL NOT be checked. The check SHALL only report: the input SHALL be sent whatever it finds, and the action SHALL succeed or fail as the sending does.
 
 #### Scenario: An elevated application is named, and the keys and clicks do not arrive
 

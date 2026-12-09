@@ -17,7 +17,7 @@ The user documentation SHALL be an Astro project with the Starlight theme in `do
 #### Scenario: Repository gates stay Node-free
 - **GIVEN** a machine without Node.js
 - **WHEN** `just check` and `just test` run
-- **THEN** both behave exactly as before this change
+- **THEN** both run without Node.js and give the same result as on a machine that has it
 
 ### Requirement: Section structure
 The site SHALL organize its pages into these sections, in this order: Getting Started, Concepts, Guides, Tools, Reference, Troubleshooting. The order SHALL be fixed in the site configuration rather than derived from file names. A section without pages SHALL NOT appear. The site SHALL have a landing page, and Getting Started SHALL begin with the pages "What is PlatynUI?" and "Installation".

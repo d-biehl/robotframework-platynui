@@ -7,9 +7,9 @@ Every registered provider SHALL be individually enableable via `providers.<id>.e
 - **WHEN** a runtime is built with `providers.<id>.enabled = false` for a provider that would otherwise be active
 - **THEN** that provider contributes no nodes, performs no connection or library probing, and the runtime comes up normally
 
-#### Scenario: Absent keys reproduce current behavior
+#### Scenario: Absent keys leave every provider active
 - **WHEN** a runtime is built with no selection keys at all
-- **THEN** every registered provider is active exactly as before this capability existed
+- **THEN** every registered provider is active
 
 ### Requirement: Selection lists with explicit precedence
 The `providers` bucket SHALL accept the reserved non-id keys `include` (allowlist) and `exclude` (blocklist). Resolution per provider id SHALL be: an explicit `providers.<id>.enabled` if present; otherwise membership in `include` when `include` is present (non-members off); otherwise `exclude` membership (members off); otherwise active. When both lists are present, `include` SHALL bound the set and `exclude` SHALL trim it.
