@@ -1,8 +1,9 @@
 *** Settings ***
 Documentation     Elements and roots as values in a suite: two queries of one element give equal
 ...               elements, a copied dictionary holds the very element, and a root that Set Root
-...               returned works again after its dictionary was copied. A remote library relies on
-...               the same: elements and roots stay handles, they are not copied.
+...               returned is itself again after a deep copy, refuses to pickle, and works again
+...               after its dictionary was copied. A remote library relies on the same: elements
+...               and roots stay handles, they are not copied.
 Library           Collections
 Library           PlatynUI.BareMetal    use_mock=${True}    query_settings={'timeout': 0.2}
 
@@ -23,6 +24,13 @@ A Copied Dictionary Holds The Same Element
     VAR    &{holder}    element=${ok}
     ${copy}=    Copy Dictionary    ${holder}    deepcopy=${True}
     Should Be True    ${{ $copy['element'] is $ok }}
+
+The Root That Set Root Returns Is A Handle
+    Set Root    //control:Window[@Name="Operations Console"]
+    ${saved}=    Set Root    ${None}
+    Should Be True    ${{ copy.deepcopy($saved) is $saved }}
+    Run Keyword And Expect Error    *TypeError: cannot pickle 'UiNodeDescriptor' object
+    ...    Evaluate    pickle.dumps($saved)
 
 A Root From A Copied Dictionary Restores The Root
     [Documentation]    The root is used once before it is saved, so it holds the element it found.

@@ -92,7 +92,7 @@ Alternative: collect the children eagerly into a `Vec`. That would remove the la
 Without pickles, a remote library can send a value only in a JSON form. robotframework-jsonrpcremote plans a protocol for classes that state their own form, `add-class-defined-forms`: `__json_form__()` gives the form, and the class method `__from_json_form__(form)` builds the object back. Each value type implements both:
 
 - `Point`, `Size` and `Rect` as an object of their coordinates and sizes, such as `{"x": 1.5, "y": -2.0}`;
-- `Namespace` as its text, such as `"item"`, built back through `resolve_namespace`;
+- `Namespace` as its text, such as `"item"`, built back only from the exact text of one of its four namespaces. Not through `resolve_namespace`, which reads an empty text as `control`: a form that names no namespace raises;
 - the identifiers as their text.
 
 `EvaluatedAttribute` gives `{"namespace", "name", "value", "owner"}` with the value and the owner as they are. The library encodes those parts as values, so a `Rect` value travels in its own form and the owner, a node, as a reference.

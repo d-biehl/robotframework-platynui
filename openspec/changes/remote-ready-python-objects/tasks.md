@@ -5,7 +5,8 @@ Test-first: group 1 writes the tests from the spec scenarios, and each of them f
 ## 1. Tests first
 
 - [x] 1.1 In `packages/native/tests/test_value_semantics.py`, add the native tests of the spec, and verify that each fails on the current build:
-  - `test_value_types_pickle_and_copy_as_values`, parametrized over `Point`, `Size`, `Rect`, `PatternName`, `RuntimeId` and `TechnologyId` and over each pickle protocol from 2 to the highest, and over `copy.copy` and `copy.deepcopy`: equal, same type, same hash;
+  - `test_value_types_pickle_and_copy_as_values`, parametrized over `Point`, `Size`, `Rect`, `PatternName`, `RuntimeId` and `TechnologyId` and over each pickle protocol from 2 to the highest, and over `copy.copy`, `copy.deepcopy` and, added in review, `copy.deepcopy` of a dictionary that holds it: equal, same type, same hash;
+  - `test_an_identifier_keeps_its_text`, `as_str()` after pickling, for each protocol (added in review);
   - `test_a_namespace_pickles_as_itself`, for each class attribute of `Namespace`;
   - `test_value_types_resolve_under_their_module`, which checks that `__module__` and `__qualname__` of each value type, `UiNode` and `EvaluatedAttribute` import back to the class;
   - `test_two_queries_of_one_element_are_equal_nodes`, with their hash and a set of both;
@@ -23,9 +24,10 @@ Test-first: group 1 writes the tests from the spec scenarios, and each of them f
   - `Two Queries Of One Element Are Equal`;
   - `Different Elements Are Not Equal`;
   - `A Copied Dictionary Holds The Same Element`, with `Copy Dictionary` and `deepcopy=True`;
+  - `The Root That Set Root Returns Is A Handle`: a deep copy is itself, and pickling it fails (added in review);
   - `A Root From A Copied Dictionary Restores The Root`.
 
-  Verify with `just test-baremetal --suite ElementValues` that the first and the last two fail before groups 2 and 3.
+  Verify with `just test-baremetal --suite ElementValues` that `Two Queries Of One Element Are Equal`, `A Copied Dictionary Holds The Same Element` and `A Root From A Copied Dictionary Restores The Root` fail before groups 2 and 3.
 - [x] 1.5 In `tests/acceptance/egui/app_root_after_exit.robot`, add `Elements Stay Equal After Their Application Exits`: two queries of the same window before the egui app exits are equal after it. Verify that it fails on the current build in the egui lane (`just test-acceptance-x11 --suite AppRootAfterExit`). Real provider only: the mock keeps its nodes valid.
 - [x] 1.6 In `packages/native/tests/test_value_semantics.py`, add the tests of the JSON forms, and verify that each fails on the build without them:
   - `test_value_types_give_a_json_form_and_build_back`, parametrized over the value types: `json.dumps` accepts the form, and `__from_json_form__` builds an equal object;
@@ -62,5 +64,6 @@ Test-first: group 1 writes the tests from the spec scenarios, and each of them f
 
 ## Workflow follow-up
 
-- With `add-remote-object-references` of robotframework-jsonrpcremote, check BareMetal behind the server: `Get Pointer Position` and `${attr.value}` of `@Bounds` arrive as values, `Set Root` works without pickles, and two queries of one element are equal remotely.
+- Checked on 2026-12-09 against robotframework-jsonrpcremote with `add-remote-object-references` and `add-class-defined-forms`, its server started with `--no-pickles`: `Get Pointer Position` and `${attr.value}` of `@Bounds` arrive as values, and `Set Root` works.
+- With `add-remote-object-access` of robotframework-jsonrpcremote, check that two queries of one element are equal remotely.
 - Archive the change after review.

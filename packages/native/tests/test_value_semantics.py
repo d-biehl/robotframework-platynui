@@ -63,13 +63,17 @@ def test_evaluated_attribute_falsy_value(rt_mock_platform: Runtime) -> None:
 OK_BUTTON = "//Button[@Name='OK']"
 CANCEL_BUTTON = "//Button[@Name='Cancel']"
 
+IDENTIFIERS: list[Any] = [
+    native.PatternName('org.platynui.patterns.Focusable'),
+    native.RuntimeId('mock://button/ok'),
+    native.TechnologyId('UIAutomation'),
+]
+
 VALUES: list[Any] = [
     native.Point(1.5, -2.0),
     native.Size(3.0, 4.0),
     native.Rect(80, 80, 1040, 640),
-    native.PatternName('org.platynui.patterns.Focusable'),
-    native.RuntimeId('mock://button/ok'),
-    native.TechnologyId('UIAutomation'),
+    *IDENTIFIERS,
 ]
 
 
@@ -83,6 +87,7 @@ COPIES: list[tuple[str, Callable[[Any], Any]]] = [
     *((f'pickle-{protocol}', lambda v, p=protocol: _pickled(v, p)) for protocol in PROTOCOLS),
     ('copy', copy.copy),
     ('deepcopy', copy.deepcopy),
+    ('deepcopy-in-a-dict', lambda v: copy.deepcopy({'value': v})['value']),
 ]
 
 
@@ -93,6 +98,12 @@ def test_value_types_pickle_and_copy_as_values(value: Any, make_copy: Callable[[
     assert type(copied) is type(value)
     assert copied == value
     assert hash(copied) == hash(value)
+
+
+@pytest.mark.parametrize('identifier', IDENTIFIERS, ids=lambda v: type(v).__name__)
+@pytest.mark.parametrize('protocol', PROTOCOLS)
+def test_an_identifier_keeps_its_text(identifier: Any, protocol: int) -> None:
+    assert _pickled(identifier, protocol).as_str() == identifier.as_str()
 
 
 @pytest.mark.parametrize('name', ['Control', 'Item', 'App', 'Native'])

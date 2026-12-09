@@ -1063,11 +1063,11 @@ class BareMetal(OurDynamicCore):
     | ${window}=    `Query`    //Button[@Name="OK"]/ancestor::Window/@Name    only_first=${True}    # its window's name
     | ${names}=     `Query`    string-join(//Button/@Name, ", ")    only_first=${True}    # "OK, Cancel, ..."
 
-    Two elements for the same element are equal, whichever query or keyword returned them, so
-    ``Should Be Equal`` tells whether two results are the same button. Elements from two imports of
-    the library are never equal: each import has its own connection to the desktop. A copy of an
-    element is that element again, also in a dictionary copied with ``Copy Dictionary`` and
-    ``deepcopy=${True}``.
+    Two queries that find the same element give equal elements, even when the queries or the
+    keywords differ, so ``Should Be Equal`` tells whether two results are the same button.
+    Elements from two imports of the library are never equal: each import has its own connection
+    to the desktop. A copy of an element is that element again, also in a dictionary copied with
+    ``Copy Dictionary`` and ``deepcopy=${True}``.
 
     | ${first}=     `Wait Until Exists`    //Button[@Name="OK"]
     | ${second}=    `Query`    //Button[@Name="OK"]    only_first=${True}
