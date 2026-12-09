@@ -8,19 +8,7 @@ What PlatynUI's diagnostics promise to the people who read them: Robot Framework
 
 ### Requirement: Each level has one meaning
 
-PlatynUI SHALL place every diagnostic record it adds or changes, in its native core and in its Python code, by one meaning per level:
-
-- **error:** something PlatynUI had to do failed unexpectedly, and the failure was swallowed, so its results or the system's state are wrong and nothing else reports it (a provider's elements missing from every query, keys left held);
-- **warning:** PlatynUI knowingly works with less than it was asked for, because of the environment, the configuration or the target application, and says what the user loses (an application that stops answering, a pointer target outside the desktop, a setting it cannot use, a missing backend or capability);
-- **info:** a lifecycle transition of a long-lived native resource, such as a runtime being created or shut down, or the Java agent being injected into a JVM, recorded once per transition and never per operation;
-- **debug:** what a single operation did or decided: its inputs and outcome (a keyword action line, a keyboard sequence's mode and length, a pointer click), a fallback that is normal in some sessions (such as an automatic activation that fails), a call slower than its call class's threshold, or a returned failure with its context;
-- **trace:** a record per element, tick, key or character, or message.
-
-One rule takes precedence over these meanings: a record that names a key, character, key code or keysym, or that carries a keyboard device's error text, is trace-level however often it occurs (see *Keywords do not repeat the text they are given to type*).
-
-PlatynUI's Python code SHALL NOT log a diagnostic at info, because Robot Framework shows info at its default log level; it records its lifecycle transitions at debug.
-
-A keyword's own output, such as an embedded screenshot, is not a diagnostic and keeps Robot Framework's INFO level.
+PlatynUI SHALL place every diagnostic record it adds or changes, in its native core and in its Python code, by one meaning per level, as defined here and in the next three requirements; *A record that names a key or carries a keyboard device's error text is trace-level* takes precedence. Info means a lifecycle transition of a long-lived native resource, such as a runtime being created or shut down, or the Java agent being injected into a JVM, recorded once per transition and never per operation.
 
 #### Scenario: Info records mark lifecycle, not operations
 
@@ -28,6 +16,53 @@ A keyword's own output, such as an embedded screenshot, is not a diagnostic and 
 - **WHEN** a runtime is created and then ten pointer keywords run against the mock provider
 - **THEN** the log SHALL contain the runtime's initialization record at INFO
 - **AND** the ten keywords SHALL add no native info record
+
+### Requirement: An error record means a swallowed failure that leaves results or state wrong
+
+The error level SHALL mean that something PlatynUI had to do failed unexpectedly, and the failure was swallowed, so its results or the system's state are wrong and nothing else reports it (a provider's elements missing from every query, keys left held).
+
+#### Scenario: A provider whose elements go missing is an error
+
+- **GIVEN** a UI tree provider whose listing of top-level elements fails with `bus went away`
+- **WHEN** the desktop's children are enumerated, which swallows that failure
+- **THEN** an error record SHALL name the provider and `bus went away`, and say that the provider's elements are missing from query results
+- **NOTE** Unit test `a_provider_that_keeps_failing_is_reported_once_per_episode` in `crates/runtime/src/runtime/mod.rs`.
+
+### Requirement: A warning record means PlatynUI works with less than it was asked for
+
+The warning level SHALL mean that PlatynUI knowingly works with less than it was asked for, because of the environment, the configuration or the target application, and says what the user loses (an application that stops answering, a pointer target outside the desktop, a setting it cannot use, a missing backend or capability).
+
+#### Scenario: A setting that cannot be used is a warning, a block for another platform is not
+
+- **GIVEN** a configuration that selects the mock platform
+- **WHEN** the mock platform's block holds the setting `bogus`, which the mock platform does not know
+- **THEN** exactly one warning SHALL name `platform.mock` and `bogus`, and say that the setting is ignored
+- **AND** a block for the `windows` platform, which no backend of this runtime serves, SHALL add no warning, and a debug record SHALL name `platform.windows`
+- **NOTE** Unit tests `an_unknown_setting_warns_once_and_the_build_proceeds` in `crates/platform-mock/src/factory.rs` and `a_block_of_a_platform_that_is_not_built_is_recorded_at_debug_only` in `crates/runtime/src/runtime/mod.rs`.
+
+### Requirement: A debug record describes one operation, a trace record one item
+
+The debug level SHALL mean what a single operation did or decided: its inputs and outcome (a keyword action line, a keyboard sequence's mode and length, a pointer click), a fallback that is normal in some sessions (such as an automatic activation that fails), a call slower than its call class's threshold, or a returned failure with its context. The trace level SHALL mean a record per element, tick, key or character, or message.
+
+#### Scenario: A typed string is recorded at debug, its keys at trace
+
+- **GIVEN** a Robot Framework run at `--loglevel TRACE` against the mock provider
+- **WHEN** `Keyboard Type` types a string
+- **THEN** with `native_log_level=debug`, no record in the keyword's log SHALL record the press or release of a single key
+- **AND** with `native_log_level=trace`, the mock keyboard SHALL add one press record per key, naming the keys of the string
+- **NOTE** Pytests `test_typing_logs_the_length_and_never_the_text` and `test_key_records_moved_to_trace` in `tests/PlatynUI/test_keyword_logging_rf.py`.
+
+### Requirement: PlatynUI's Python code logs no diagnostic at info
+
+PlatynUI's Python code SHALL NOT log a diagnostic at info, because Robot Framework shows info at its default log level; it records its lifecycle transitions at debug. A keyword's own output, such as an embedded screenshot, is not a diagnostic and keeps Robot Framework's INFO level.
+
+#### Scenario: A diagnostic of the Python code is recorded at debug
+
+- **GIVEN** a mouse proxy of the `PlatynUI` library for an element whose activation target carries the hint `ribbon expand chevron`
+- **WHEN** the proxy clicks
+- **THEN** exactly one record of the logger `platynui.core.adapter_devices` SHALL name the hint and the click
+- **AND** it SHALL be at debug level
+- **NOTE** Pytest `test_adapter_logs_activation_hint_on_debug` in `tests/PlatynUI/test_devices.py`. No test yet covers a lifecycle record of the Python code, or a keyword's own output at INFO.
 
 ### Requirement: Errors and warnings reach the user by default, other native records only when switched on
 
@@ -210,10 +245,6 @@ Keyword lines, error messages that PlatynUI adds or changes, and the element des
 - the name in double quotes, cut to at most 60 of its characters and then escaped, so that the description is always one line;
 - `#` followed by the element's id, when it has one.
 
-Native diagnostics introduced or changed from now on SHALL use the same form for an element field.
-
-Displaying an element — its Python representation, or a Robot Framework assignment that shows it — SHALL NOT query the application. The full description SHALL be produced only when it is asked for or logged.
-
 #### Scenario: The description of a mock button
 
 - **WHEN** the description of the mock's OK button is asked for from Python
@@ -230,6 +261,28 @@ Displaying an element — its Python representation, or a Robot Framework assign
 - **GIVEN** an element with role `Button`, name `OK` and id `ok`
 - **WHEN** it is described
 - **THEN** the description SHALL read `Button "OK" #ok`
+
+### Requirement: Native diagnostics describe an element in the same form
+
+Native diagnostics that PlatynUI adds or changes SHALL use the form of *Elements are described in one form* for an element field.
+
+#### Scenario: A native warning names its window in the element form
+
+- **GIVEN** an AT-SPI top-level window described as `Frame "Sidecar App"`, which the window manager cannot find
+- **WHEN** its bounds are read
+- **THEN** the one warning SHALL name the window as `Frame "Sidecar App"`, together with its bus name and object path
+- **NOTE** Unit test `a_top_level_the_window_manager_cannot_find_keeps_the_toolkit_geometry_and_says_so` in `crates/provider-atspi/src/extents.rs`, with the window's description given by a stub; the provider's nodes build it with the description function that `crates/core/src/ui/describe.rs` tests.
+
+### Requirement: Displaying an element does not query the application
+
+Displaying an element — its Python representation, or a Robot Framework assignment that shows it — SHALL NOT query the application. The full description SHALL be produced only when it is asked for or logged.
+
+#### Scenario: An element is shown by its runtime id
+
+- **GIVEN** the mock's OK button, found from Python
+- **WHEN** its `repr()` and `str()` are taken
+- **THEN** both SHALL read `UiNode(runtime_id='mock://button/ok')`, without its role or name
+- **NOTE** Pytest `test_repr_and_str_show_the_runtime_id` in `packages/native/tests/test_node_describe.py`. That a keyword builds the description only when its line is logged is checked by `test_the_element_is_not_described_at_info` in `tests/PlatynUI/test_keyword_logging.py`.
 
 ### Requirement: Error messages name no internal types and say which lookup failed
 
@@ -249,7 +302,27 @@ Error messages that PlatynUI adds or changes, those of element lookup and those 
 
 Robot Framework already records the arguments of every keyword: as written in the test data, and at `--loglevel TRACE` also their values. The keyboard keywords SHALL therefore not repeat the text or sequence they were given, neither in their keyword lines nor in the error they raise when it cannot be typed. Their keyword line SHALL give the length of a string sequence as written, and for a `Secret` only that the input is secret.
 
-Diagnostics MAY report values read from the application, and how characters were converted into keys. A record that names a key, character, key code or keysym, or that carries a keyboard device's error text, belongs to the trace level, because neither the runtime nor a device can tell whether the sequence is a `Secret`.
+#### Scenario: An error for a key name that cannot be typed does not repeat the text
+
+- **GIVEN** a Robot Framework run at `--loglevel DEBUG` against the mock provider
+- **WHEN** `Keyboard Type` is given `Qz7<Kq9>w`, whose key name `Kq9` the keyboard does not know
+- **THEN** the keyword SHALL fail with an error that names `Kq9` and position 5
+- **AND** the error SHALL NOT contain `Qz7`
+- **NOTE** Pytest `test_an_unknown_key_name_says_why_without_the_text` in `tests/PlatynUI/test_keyword_logging_rf.py`. The keyword line is checked by the test behind *Typing is traced without its text*.
+
+### Requirement: A record that names a key or carries a keyboard device's error text is trace-level
+
+Diagnostics MAY report values read from the application, and how characters were converted into keys. A record that names a key, character, key code or keysym, or that carries a keyboard device's error text, SHALL be trace-level however often it occurs, because neither the runtime nor a device can tell whether the sequence is a `Secret`. This takes precedence over the meanings of the levels.
+
+#### Scenario: A keyboard device's error text stays out of the records
+
+- **GIVEN** a keyboard device that fails to press `X` with the error text `Jv5 wire cut`
+- **WHEN** the keyboard engine presses `<Ctrl+Shift+X>` with it, so that `Ctrl` and `Shift` are held when the press of `X` fails
+- **THEN** the debug record of releasing the two held keys SHALL NOT contain `Jv5`
+- **AND** when their release fails with the same text, the error that says how many keys may remain held down SHALL NOT contain it either
+- **NOTE** Unit tests `a_failure_with_keys_held_releases_them_and_records_the_count_at_debug` and `keys_that_cannot_be_released_are_an_error_with_their_count` in `crates/runtime/src/keyboard.rs`. They capture every level and find the text in no record.
+
+### Requirement: A `Secret` shows in no keyword line, error or record up to debug level
 
 No keyword line, error or record up to the debug level that PlatynUI produces from the `Secret` it was given SHALL contain its value or name any of its characters or key names. Values that PlatynUI later reads back from the application are not covered.
 

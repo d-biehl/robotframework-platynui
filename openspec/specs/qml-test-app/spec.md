@@ -78,7 +78,7 @@ The fixture SHALL implement the blueprint's custom-controls chapter: `custom-but
 - **THEN** it is not resolvable by name, and the suite asserts that absence
 
 ### Requirement: Catalog suite onboarded on both lanes
-This change SHALL deliver the blueprint's canonical catalog test set as the self-contained suite `tests/acceptance/qml/catalog.robot` (the blueprint's reference implementation): test bodies written directly against `PlatynUI.BareMetal`, locators relative to the fixture instance the launcher pins as the query root. The suite SHALL run in the Windows lane (`just test-acceptance-windows`) and the Linux lane (`scripts/platynui-robot-session.sh`), tagged per the existing `real`/platform conventions; QML-specific coverage (popup modes, custom controls, in-scene dialog) SHALL live in QML-suite files beside it. Known Qt Quick bridge limitations SHALL appear as documented skips or platform-scoped tags.
+The QML fixture SHALL have the blueprint's canonical catalog test set as `tests/acceptance/qml/catalog.robot`, the blueprint's reference implementation, written as `test-app-blueprint` requires. It SHALL run in the Windows and the Linux acceptance lane, tagged per the `real`/platform conventions; QML-specific coverage (popup modes, custom controls, in-scene dialog) SHALL live in suite files beside it. Known Qt Quick bridge limitations SHALL appear as documented skips or platform-scoped tags.
 
 #### Scenario: Catalog suite green from launch configuration alone
 - **WHEN** `catalog.robot` runs in either lane with the fixture launch env vars set

@@ -814,8 +814,11 @@ The requirements of the `diagnostic-logging` spec, and the sections that explain
 starts with the requirement that states the rule; the ones after it in the same entry follow it
 directly in the spec and state its parts:
 
-- *Each level has one meaning*; *Errors and warnings reach the user by default, other native records
-  only when switched on* — §3, including the typed-text precedence and the Python INFO rule.
+- *Each level has one meaning*; *An error record means a swallowed failure that leaves results or
+  state wrong*; *A warning record means PlatynUI works with less than it was asked for*; *A debug
+  record describes one operation, a trace record one item*; *PlatynUI's Python code logs no
+  diagnostic at info*; *Errors and warnings reach the user by default, other native records only
+  when switched on* — §3.
 - *Warnings and errors state their consequence and are reported once per episode* — §5; *A warning
   or error states its consequence and is absent from a healthy session* — §3 (warn and error), and
   §18 for the healthy-run rule.
@@ -825,12 +828,16 @@ directly in the spec and state its parts:
   at debug and the action proceeds* — §7.
 - *Keyword actions are described at debug level*; *Keyword lines stay out of a log at the default
   level*; *A keyboard keyword's line gives the length of its input, not the text* — §15.
-- *Elements are described in one form*; *Error messages name no internal types and say which lookup
-  failed* — §13.
-- *Keywords do not repeat the text they are given to type*; *An error for a character or key that
-  cannot be typed says why*; *A key name that cannot be typed hints at how to write a literal `<`*;
-  *A sequence that does not parse is explained in the user's terms*; *The keyboard keywords accept a
-  `Secret`*; *An error for a `Secret` gives only the position and the kind of failure* — §16.
+- *Elements are described in one form*; *Native diagnostics describe an element in the same form*;
+  *Displaying an element does not query the application*; *Error messages name no internal types
+  and say which lookup failed* — §13.
+- *Keywords do not repeat the text they are given to type*; *A record that names a key or carries a
+  keyboard device's error text is trace-level*; *A `Secret` shows in no keyword line, error or record
+  up to debug level*; *An error for a character or key that cannot be typed says why*; *A key name
+  that cannot be typed hints at how to write a literal `<`*; *A sequence that does not parse is
+  explained in the user's terms*; *The keyboard keywords accept a `Secret`*; *An error for a
+  `Secret` gives only the position and the kind of failure* — §16, and §3 for the typed-text
+  precedence.
 - *The level setting means the same everywhere*; *Only RUST_LOG takes filter directives*; *A single
   level applies to PlatynUI's own modules, error and off to every module*; *A rejected level value is
   reported once and the next source applies* — §17.

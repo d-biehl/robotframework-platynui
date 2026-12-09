@@ -4,6 +4,8 @@
 
 The UI tree is otherwise strictly top-down (`get_nodes(parent) → children`); nothing maps a screen coordinate back to a node. This capability is the reverse lookup: given a point in desktop coordinates, resolve the topmost UI element the user perceives under it — respecting window and layer z-order, excluding hidden nodes and the host process's own UI — with an explicit "unsupported" signal where a platform cannot answer. It is resolved per provider (Windows/UIA natively, Linux/AT-SPI via window-manager stacking plus a geometric bounds search, mock geometrically for tests) and drives the Inspector's live mouse picker and the `Get Element At Point` keyword.
 
+A process identifier a window reports about itself does not decide which UI is the runtime's own: once the window system has decided, a second comparison of that self-reported number can only undo a correct decision, never improve on it. The deployment in which the identifier spaces differ — the runtime in a different process namespace than the application, its display server and its accessibility bus — is the `sidecar-deployment` capability; this specification only states what hit-test does there. That capability also owns the provider's side of not re-deriving ownership; this specification covers the window-manager level, which on X11 is the X server's view of our own connection and under the PlatynUI compositor is the identity the compositor captured for each connection.
+
 ## Requirements
 
 ### Requirement: Providers can resolve the element at a screen point
@@ -123,11 +125,9 @@ Where hit-test goes through a window manager — on Linux, the X11 window manage
 
 ### Requirement: A process identifier a window reports about itself is no evidence of ownership
 
-On the window-manager path, a process identifier that a window reports about itself SHALL NOT by itself be treated as evidence of ownership: it is a number in the reporting client's process-identifier space, which is the runtime's space only while both live in the same process namespace.
+On the window-manager path, a process identifier that a window reports about itself SHALL NOT alone count as evidence of ownership: it is a number in the reporting client's process-identifier space, which is the runtime's space only while both share a process namespace.
 
-On that path the window system's decision is the **only** own-UI exclusion in hit-test. Once a window has been resolved, the provider SHALL NOT exclude it again by re-deriving ownership from a process identifier it did not establish; a second comparison of the same self-reported number can only undo a correct decision, never improve on it. Where the window system can see the stack, a decision to exclude therefore means the window behind is resolved and reported, not that the result is discarded.
-
-The deployment in which the identifier spaces differ — the runtime in a different process namespace than the application, its display server and its accessibility bus — is the `sidecar-deployment` capability introduced by the `atspi-process-identity` change; this specification only states what hit-test does there. That capability also owns the provider-side code that stops re-deriving ownership; this specification covers the window-manager level, which on X11 is the X server's view of our own connection and under the PlatynUI compositor is the identity the compositor captured for each connection.
+On that path the window system's decision is the **only** own-UI exclusion: once a window has been resolved, the provider SHALL NOT exclude it again by re-deriving ownership from a process identifier it did not establish.
 
 #### Scenario: An application whose process identifier equals the runtime's is still resolved
 

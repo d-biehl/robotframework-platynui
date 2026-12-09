@@ -79,9 +79,9 @@ The app SHALL also offer launch modes reproducing on a plain JVM the two conditi
 - **THEN** the JVM has two AWT `AppContext`s: the application's window lives in one, and a never-shown launcher window in the other — so an observer whose threads are in neither finds the application only by looking across all of them
 
 ### Requirement: A launch mode that cannot apply fails loudly
-A mode that cannot apply SHALL fail the launch rather than fall back to the default shape. This is not defensiveness — a fixture that quietly ran in a single `AppContext`, or quietly ran unsandboxed, would still satisfy every assertion that does not depend on the condition, which is the entirety of what these modes exist to provide. The sandboxed mode in particular SHALL verify its own permissions rather than trust the policy to have applied, because a policy whose `codeBase` matches nothing loads without any error and produces a harsher, different target in which the application itself is sandboxed too.
+A mode that cannot apply SHALL fail the launch, not fall back to the default shape. The sandboxed mode SHALL verify its own permissions instead of trusting the policy: a policy whose `codeBase` matches nothing loads silently and sandboxes the application too.
 
-The sandboxed mode is bound to a JVM that still has a security manager: JEP 486 disabled it permanently in JDK 24, where the launch flag makes the JVM refuse to start. Whoever launches that mode SHALL check this and say so, rather than let a toolchain bump present as a fixture that will not come up.
+The sandboxed mode needs a JVM with a security manager; from JDK 24 on (JEP 486) the JVM refuses its launch flag. Whoever launches that mode SHALL check this and say so, so a toolchain bump does not pass for a fixture that will not come up.
 
 #### Scenario: A launch mode that cannot apply fails the launch
 - **WHEN** the second-`AppContext` mode is asked of a JVM that denies the internal it needs, or the sandboxed mode is launched with a policy that does not actually grant the fixture its permissions

@@ -75,7 +75,7 @@ When Windows refuses to insert a keyboard or pointer event, the action SHALL fai
 
 ### Requirement: A refused insertion is recorded at debug and does not name the refused input
 
-A refused insertion SHALL be recorded at debug with the Win32 error code, read before anything else can overwrite it. Because the failure is returned, it SHALL NOT be recorded at warning or error level. Neither the error nor any record below trace SHALL name the key, character or key code that was refused (`diagnostic-logging`, *Keywords do not repeat the text they are given to type*). For a `Secret`, the keyword's error SHALL say that sending the keyboard input failed, and nothing more.
+A refused insertion SHALL be recorded at debug with the Win32 error code, read before anything else can overwrite it. As the failure is returned, it SHALL NOT be logged at warning or error level. Neither the error nor any record below trace SHALL name the refused key, character or key code (`diagnostic-logging`, *A record that names a key or carries a keyboard device's error text is trace-level*). For a `Secret`, the keyword's error SHALL say only that sending the keyboard input failed.
 
 #### Scenario: A refused character is not named
 

@@ -4,12 +4,6 @@
 
 PlatynUI running in a different PID namespace than the application it automates — the Kubernetes sidecar shape, where the application container holds the display server, the accessibility bus daemon and the application, and the runtime runs beside it. This capability defines the supported topology, what "our own process" means when process IDs from the two sides are not comparable, which behaviour degrades in which way when it cannot be established, and which process ID an application reports when it has one on each side.
 
-## Requirements
-
-### Requirement: PlatynUI automates an application in a foreign PID namespace
-
-PlatynUI SHALL automate an application that runs in a different PID namespace, without requiring a shared PID namespace (`shareProcessNamespace` in Kubernetes terms). The supported topology is: display server, accessibility bus daemon and the application together in one namespace; the PlatynUI runtime in a sibling namespace; the sockets of both shared between them.
-
 Process IDs are the one thing the two sides cannot share. *A process ID that crosses the namespace boundary is a value in the reporter's namespace* covers what the accessibility provider reports; the window-system half of the same rule is specified by the capabilities that own it — `element-at-point` for the window manager's own-window skip, `compositor-client-identity` for what the PlatynUI compositor reports about a client it cannot see and for its own skip of the caller's windows, and `wayland-compositor-detection` for identifying the compositor itself.
 
 What the bus daemon can see decides two things, and they fail independently of each other:
@@ -18,6 +12,12 @@ What the bus daemon can see decides two things, and they fail independently of e
 - **Whether the daemon can see the runtime** decides whether the provider has an identity of its own on that bus. Where it cannot, the outcome is *no identity*: the provider's own user interface is no longer excluded from its own tree, and no process-table attribute is read for any application on that bus.
 
 The supported topology is the combination in which the first holds and the second does not. Both other combinations occur in practice and are outside it: a bus daemon in a namespace of its own, sharing with neither side, loses both for every application on that bus; a daemon that shares the runtime's namespace but not the application's keeps the provider's own identity and loses the application's. Nothing here asks PlatynUI to detect which combination it is in, and none of them is a defect to be worked around: the rules of this capability hold unchanged in all of them — no identifier is fabricated, an unresolved identity never matches — and a deployment that needs the behaviours above is expected to place the accessibility bus daemon in the application's namespace, as the prerequisite in *The deployment satisfies the topology's prerequisites* states.
+
+## Requirements
+
+### Requirement: PlatynUI automates an application in a foreign PID namespace
+
+PlatynUI SHALL automate an application that runs in a different PID namespace, without requiring a shared PID namespace (`shareProcessNamespace` in Kubernetes terms). The supported topology is: display server, accessibility bus daemon and the application together in one namespace; the PlatynUI runtime in a sibling namespace; the sockets of both shared between them.
 
 #### Scenario: The application tree is readable from a sibling container
 
@@ -57,7 +57,7 @@ Every PID that crosses the boundary — reported by the bus daemon, the display 
 - **GIVEN** the sidecar topology, and the runtime's own process ID happens to equal the process ID the bus daemon sees for the application
 - **WHEN** the tree is queried
 - **THEN** the application SHALL still appear in the tree, with the same result as when no PID coincides
-- **NOTE** Real provider only. This is the reported defect: measured, the provider drops the application and returns an empty tree in exactly this situation, on dbus-daemon 1.14.10, dbus-daemon 1.16.2 and dbus-broker 35, on X11 and on the PlatynUI compositor alike.
+- **NOTE** Real provider only. The situation was reproduced with dbus-daemon 1.14.10, dbus-daemon 1.16.2 and dbus-broker 35, on X11 and on the PlatynUI compositor alike.
 
 ### Requirement: Process identity is decided once per bus connection from the daemon's view of that connection
 
