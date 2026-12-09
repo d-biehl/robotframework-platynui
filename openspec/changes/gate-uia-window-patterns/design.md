@@ -74,7 +74,7 @@ See proposal.md for the motivation. Facts were verified in the working tree at `
 - Routing Minimize, Maximize, Restore, Close, Move and Resize through the window manager. They keep using UIA's patterns, which also work on nested window surfaces.
 - The finer gate: Minimize, Maximize, Restore and Close only with a WindowPattern, Move and Resize only with a TransformPattern. Today an element with only a TransformPattern advertises Minimizable, and the action then fails. That is a follow-up.
 - Activating a nested window (an MDI child, a UWP `CoreWindow`) on its own. Only its root window is raised (decision 5).
-- Changing the mock provider. Its activation moves the mock's focus to the window node, which is the mock's model of an application. The new focus requirement is about what PlatynUI requests, which the mock already meets.
+- Changing the mock provider. Its activation moves the mock's focus to the window node, which is the mock's model of an application. The new focus requirement is about what PlatynUI requests, which the mock already meets; where the focus goes inside an activated window is up to the application and the platform.
 - Changing how the Win32 window manager resolves windows.
 
 ## Decisions

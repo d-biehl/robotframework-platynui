@@ -4,7 +4,7 @@
 
 ### Requirement: Window capability patterns are gated on the window surface
 
-The windows-uia provider SHALL advertise the window capability patterns (Activatable, Minimizable, Maximizable, Restorable, Closeable, Movable, Resizable, Responsive) on an element exactly when UI Automation reports a WindowPattern or a TransformPattern for it. `pattern_by_name` SHALL return an instance of one of these patterns exactly when the element advertises it. An element without that window surface SHALL NOT yield an instance of any window capability pattern, whether or not it has a native window handle of its own. The window of an inner element SHALL therefore be the nearest ancestor that serves Activatable, never the element itself.
+The windows-uia provider SHALL advertise the window capability patterns (Activatable, Minimizable, Maximizable, Restorable, Closeable, Movable, Resizable, Responsive) on an element exactly when UI Automation reports a WindowPattern or a TransformPattern for it. `pattern_by_name` SHALL return an instance of one of them exactly when the element advertises it. An element without that window surface SHALL NOT yield an instance of any of them, even if it has a native window handle of its own.
 
 #### Scenario: A top-level window serves the window patterns it advertises
 
@@ -26,6 +26,10 @@ The windows-uia provider SHALL advertise the window capability patterns (Activat
 - **WHEN** the eight window capability patterns are requested from each
 - **THEN** no instance SHALL be returned
 - **NOTE:** Real provider only. The test iterates the listed nodes instead of naming the window's non-client elements, whose set and names vary between Windows versions and languages.
+
+### Requirement: An inner UIA element's window is its nearest ancestor that serves Activatable
+
+With the window capability patterns gated on the window surface, the window of an inner UIA element SHALL be the nearest ancestor that serves Activatable, never the element itself.
 
 #### Scenario: An inner element's window is its window, not itself
 

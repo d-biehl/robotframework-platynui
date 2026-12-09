@@ -1,21 +1,22 @@
 ## ADDED Requirements
 
 ### Requirement: Reported positions are absolute desktop coordinates in the platform's unit at every display scale
-Every position a provider reports — `control:Bounds`, `control:ActivationPoint`, and the geometry the window capability patterns operate on — SHALL be expressed in absolute desktop coordinates in the platform's desktop unit, and SHALL remain so when the display is scaled: **physical pixels** on Windows and X11, and the compositor's **logical layout** on Wayland (`wayland-desktop-coordinates`). A provider SHALL NOT report coordinates in another space — a DPI-independent one where the unit is physical, or a window-relative one anywhere — and SHALL NOT require the caller to apply a scale factor. Where a provider's underlying API answers in another space, the conversion is the **provider's** obligation and happens before the numbers leave it.
-
-This holds for every provider that surfaces geometry, whichever channel it uses: the platform's native accessibility provider, an out-of-process bridge, and an in-process agent alike. Two providers describing the same element SHALL report the same rectangle within the tolerance a caller can act on.
+Every position a provider reports — `control:Bounds`, `control:ActivationPoint`, and the geometry the window capability patterns operate on — SHALL be in absolute desktop coordinates in the platform's desktop unit at every display scale: **physical pixels** on Windows and X11, and the compositor's **logical layout** on Wayland (`wayland-desktop-coordinates`). None SHALL be in another space, such as a DPI-independent one where the unit is physical, or a window-relative one anywhere.
 
 #### Scenario: An element's reported rectangle matches where it really is
 - **WHEN** an element is inspected on a display scaled to 125 %, 150 % or 200 %
 - **THEN** its reported `Bounds` agrees with the rectangle the platform's own window/geometry API reports for the same element, to within a tolerance that does not exceed one unit of the platform's desktop coordinates per edge plus any rounding the platform itself introduces
 
-#### Scenario: The same element seen through two providers agrees
-- **WHEN** a Java window is served by the in-JVM agent while the Access Bridge and the native accessibility provider can also describe it
-- **THEN** the rectangles they report for the same element agree, so a locator's answer does not depend on which backend happened to serve it
-
 #### Scenario: Scale is not baked in at startup
 - **WHEN** the display scale changes while a runtime is alive, and an element is re-read afterwards
 - **THEN** the newly reported coordinates reflect the new scale rather than the one in effect when the provider was created
+
+### Requirement: The coordinate contract holds for every provider, whichever channel it uses
+The coordinate contract SHALL hold for every provider that surfaces geometry, whichever channel it uses: the platform's native accessibility provider, an out-of-process bridge, and an in-process agent alike. A provider whose underlying API answers in another space SHALL convert before the numbers leave it, and SHALL NOT require the caller to apply a scale factor. Two providers describing the same element SHALL report the same rectangle within the tolerance a caller can act on.
+
+#### Scenario: The same element seen through two providers agrees
+- **WHEN** a Java window is served by the in-JVM agent while the Access Bridge and the native accessibility provider can also describe it
+- **THEN** the rectangles they report for the same element agree, so a locator's answer does not depend on which backend happened to serve it
 
 ### Requirement: A click at a reported activation point lands on its element
 Pointer input driven from a reported position SHALL reach the element the position came from, at every supported display scale. This is the property callers actually depend on, and it SHALL be verified end to end rather than inferred from a coordinate comparison: a rectangle that is merely *self-consistent* still sends every click to the wrong place.

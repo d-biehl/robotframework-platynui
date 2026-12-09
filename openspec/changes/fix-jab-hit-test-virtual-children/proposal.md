@@ -26,7 +26,7 @@ Not breaking: hit results for regular components are unchanged; only the failure
 
 ### Modified Capabilities
 
-- `jab-hit-test`: the "Reveal-ready hit result" requirement gains the index-recovery fallback for virtual wrapper children and the deepest-matched-ancestor fallback; the parentless node is demoted to a last resort.
+- `jab-hit-test`: the "Reveal-ready hit result" requirement demotes the parentless node to a last resort; two new requirements add the index-recovery fallback for virtual wrapper children ("Index fallback for hit levels that identity matching cannot map") and the deepest-matched-ancestor fallback ("An unmappable hit resolves to its deepest matched ancestor").
 
 ## Impact
 

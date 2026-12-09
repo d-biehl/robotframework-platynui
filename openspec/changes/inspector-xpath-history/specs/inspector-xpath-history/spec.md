@@ -2,7 +2,7 @@
 
 ### Requirement: Successfully evaluated XPath expressions are recorded to a history
 
-The Inspector SHALL record an XPath expression into its search history only when that expression **evaluates successfully** — i.e. it compiles and evaluates without a parse or query error. Evaluation is triggered via Enter in the search field, the Search button, or the Ctrl/Cmd+Enter shortcut. The expression SHALL be trimmed of surrounding whitespace before recording, and empty or whitespace-only expressions SHALL NOT be recorded. An expression that fails to evaluate SHALL NOT be recorded. A valid expression that matches nothing is a success (not a failure) and SHALL be recorded.
+The Inspector SHALL record an XPath expression into its search history only when it **evaluates successfully**, that is, it compiles and evaluates without a parse or query error, whether triggered by Enter in the search field, the Search button or the Ctrl/Cmd+Enter shortcut. A valid expression that matches nothing is a success and SHALL be recorded. The expression SHALL be trimmed of surrounding whitespace before recording; an empty or whitespace-only expression SHALL NOT be recorded.
 
 #### Scenario: A successfully evaluated expression is added to history
 

@@ -50,9 +50,9 @@ None.
 
 ### Modified Capabilities
 
-- `java-agent`: *Delivery as an opt-in package* — discovery asks the interpreter the runtime runs in instead of resolving in-process, and every cause other than an absent package names its own remedy, never the install.
-- `java-provider`: ADDED *Automatic attachment that cannot happen says why* — the reporting levels, once per runtime for each mistake and for each refusing JVM, the platform-neutral consequence, and attempts that an unresolvable JAR does not use up.
-- `diagnostic-logging`: *Configuration mistakes are reported* — an agent call timeout of zero or less is warned about.
+- `java-agent`: *Delivery as an opt-in package* — discovery asks the interpreter the runtime runs in instead of resolving in-process. ADDED *The interpreter the runtime runs in is named, never called into*, *An explicit agent path is used as given* and *An agent artifact that cannot be resolved names its own cause* — every cause other than an absent package names its own remedy, never the install.
+- `java-provider`: ADDED *Automatic attachment that cannot happen says why* — the platform-neutral consequence — with *A configuration or installation mistake is warned once per runtime*, *An absent agent package is recorded, not warned about*, *An unresolvable agent artifact uses up no attach attempts*, *A JVM that refuses the agent is warned about once per runtime* and *Other attach failures are recorded at debug level only*: the reporting levels, once per runtime for each mistake and for each refusing JVM, and attempts that an unresolvable JAR does not use up.
+- `diagnostic-logging`: ADDED *A Java agent call timeout of zero or less is reported*.
 
 ## Impact
 

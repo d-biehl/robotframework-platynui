@@ -2,7 +2,7 @@
 
 ### Requirement: As-you-type completion suggests matching history entries
 
-While the XPath search field has focus and contains a non-empty query, the Inspector SHALL show a completion popup below the field listing history entries that match the current input. Matching SHALL be case-insensitive. Suggestions SHALL be ordered most-recent-first (their history order), and the current query itself SHALL NOT be offered as its own suggestion. The completion source for this change is the persisted history only (see `inspector-xpath-history`); other sources (XPath vocabulary, live tree names) are out of scope.
+While the XPath search field has focus and contains a non-empty query, the Inspector SHALL show a completion popup below the field listing the history entries that match the current input case-insensitively, most-recent-first (their history order). The current query itself SHALL NOT be offered as its own suggestion. The completion source for this change is the persisted history only (see `inspector-xpath-history`); other sources (XPath vocabulary, live tree names) are out of scope.
 
 #### Scenario: Typing shows matching suggestions
 
@@ -45,7 +45,7 @@ When the completion popup is open, the Up and Down arrow keys SHALL move the hig
 
 ### Requirement: Completion cooperates with existing search-field behavior
 
-Adding completion SHALL NOT break the search field's existing behavior. When the completion popup is closed (or no suggestion is highlighted), Enter SHALL evaluate the current expression exactly as it does today; when the popup is open with a highlighted suggestion, Enter SHALL accept the suggestion instead of evaluating. Escape SHALL dismiss the popup when it is open; when the popup is closed, Escape SHALL retain its current meaning (cancelling an in-flight search). Selecting an entry from the history dropdown SHALL NOT immediately reopen the completion popup for the just-filled text.
+Adding completion SHALL NOT break the search field's existing behavior. Enter SHALL accept the highlighted suggestion, instead of evaluating, while the completion popup is open with one; otherwise it SHALL evaluate the current expression exactly as it does today. Escape SHALL dismiss the popup when it is open; otherwise it SHALL keep its current meaning, cancelling an in-flight search. Selecting a history dropdown entry SHALL NOT immediately reopen the completion popup for the just-filled text.
 
 #### Scenario: Enter still evaluates when no completion is active
 

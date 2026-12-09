@@ -8,7 +8,7 @@ What a node's advertised patterns promise about the pattern instances it hands o
 
 ### Requirement: Advertised action patterns and served instances agree
 
-For every node of every provider, `pattern_by_name` SHALL return an instance of an action pattern of the core vocabulary (Focusable, Activatable, Minimizable, Maximizable, Restorable, Closeable, Movable, Resizable, Responsive) exactly when the node's `supported_patterns()` lists that pattern. A capability marker (TextEditable) SHALL never have an instance. Patterns that only promise attributes (for example Element, TextContent, ActivationTarget, Application) SHALL be neither required nor forbidden to have an instance.
+For every node of every provider, `pattern_by_name` SHALL return an instance of a core action pattern (Focusable, Activatable, Minimizable, Maximizable, Restorable, Closeable, Movable, Resizable, Responsive) exactly when the node's `supported_patterns()` lists it. A capability marker (TextEditable) SHALL never have an instance. Patterns that only promise attributes (for example Element, TextContent, ActivationTarget, Application) SHALL be neither required nor forbidden to have an instance.
 
 #### Scenario: The mock provider conforms
 

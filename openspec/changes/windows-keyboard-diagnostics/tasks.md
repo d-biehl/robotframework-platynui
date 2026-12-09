@@ -9,7 +9,7 @@ Windows behavior counts as verified only on real Windows (the Windows VM or anot
   - Start the egui test app elevated, from the console with the consent prompt or through a scheduled task with the highest run level, and bring its window to the front.
   - From a shell without elevation, run `platynui-cli keyboard type "abc"` and `platynui-cli pointer click --point <x,y>` with a point inside that window.
   - Record here, for each command, whether it succeeds while nothing arrives (A1 holds), or fails. The keyboard fails with "keyboard provider is not ready"; the pointer fails with the `SendInput` error and its code.
-  - If either command fails, stop. Change design decision 5 and the third requirement of `specs/windows-input/spec.md` as decision 5 describes, before 3.5 is written.
+  - If either command fails, stop. Change design decision 5 and the requirements of `specs/windows-input/spec.md` on input to a process of higher integrity as decision 5 describes, before 3.5 is written.
 - [ ] 1.2 Record the Windows lane's state before the change: run `just test-acceptance-windows`, then `uv run --no-sync robotcode results log --level WARN --execution-messages`. Note the result and any warning from PlatynUI here; none is expected.
 - [ ] 1.3 Measure assumption A2 on a Windows host with harmless events, in a scratch test that is not committed.
   - Move a new thread to a desktop that the test creates (`CreateDesktopW`, `SetThreadDesktop`).
@@ -53,7 +53,7 @@ Follow the `robot-test-style` skill.
   - A pointer press fails with the `SendInput` error.
 
   Add the dev-dependency features that the desktop calls need (`Win32_System_StationsAndDesktops`, `Win32_Security`). Verify on a Windows host that the keyboard cases fail before 5.2, because they get `NotReady`, and that the pointer case already passes.
-- [ ] 3.5 `platynui-platform-windows`, on a Windows host — the integrity check, following the scenarios of the spec's third requirement. The tests inject the own level and use real child processes of the test binary, with a small waiting child like the one in `platynui-process`'s tests; the records are captured.
+- [ ] 3.5 `platynui-platform-windows`, on a Windows host — the integrity check, following the scenarios of the spec's requirements on input to a process of higher integrity. The tests inject the own level and use real child processes of the test binary, with a small waiting child like the one in `platynui-process`'s tests; the records are captured.
   - Three checks of a child that counts as higher produce one warning, with pid, application, integrity, own level and the remedy, and two debug records.
   - After that child is killed, checking a second higher child produces one debug record that the first is gone, and one warning for the second.
   - A child at the own level produces nothing above debug, and so does a child that ended before its level was read.

@@ -106,7 +106,7 @@ On the Wayland lane the fixture is an X11 client of XWayland, so the AT-SPI colu
 - Avalonia's native Wayland backend.
 - A mode in which the Wayland lane runs without XWayland when XWayland fails.
 - WSL as a host for the Linux acceptance lanes. WSL is generally unreliable with Wayland and X11 applications, and `startcompositor.sh` keeps dropping XWayland there. `CONTRIBUTING.md` says that the lanes do not run under WSL.
-- The custom-controls chapter and the extended tier's table.
+- The custom-controls chapter and the extended tier's table. The table would need the separate `DataGrid` package.
 - A Windows acceptance job in CI.
 - Output scales other than 1 under XWayland. `verify-display-scaling` covers scaling.
 - Fixing Avalonia's Application interface on its top-levels. That is upstream, and PlatynUI already copes with it.

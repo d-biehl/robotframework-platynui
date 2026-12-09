@@ -189,7 +189,7 @@ Suggested messages:
 
 The input is sent regardless of the check.
 
-**The plan rests on A1, and task 1.1 measures it with today's build.** Windows might refuse UIPI-blocked input instead, so that `SendInput` inserts fewer events than it was given. Then the refusal already fails the action (decision 3), and a warning would report the same failure a second time (`logging.md` §4). In that case the check's finding goes into the returned error's details and the debug record instead of a warning. The third requirement of the spec is changed to match, and the design and the spec are updated before the check's tests are written (task 3.5).
+**The plan rests on A1, and task 1.1 measures it with today's build.** Windows might refuse UIPI-blocked input instead, so that `SendInput` inserts fewer events than it was given. Then the refusal already fails the action (decision 3), and a warning would report the same failure a second time (`logging.md` §4). In that case the check's finding goes into the returned error's details and the debug record instead of a warning. The spec's requirements on input to a process of higher integrity are changed to match, and the design and the spec are updated before the check's tests are written (task 3.5).
 
 *Alternatives rejected:*
 

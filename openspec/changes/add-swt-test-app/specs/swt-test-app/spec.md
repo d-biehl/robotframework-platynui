@@ -1,19 +1,22 @@
 ## ADDED Requirements
 
 ### Requirement: Self-bootstrapping build via Gradle wrapper
-The SWT test app SHALL build via the checked-in Gradle wrapper (current Gradle) driven by a `just` recipe (`just build-test-app-swt`), requiring only a `java` (8+) on PATH: the wrapper client SHALL run on that JVM, the Gradle daemon JVM SHALL be auto-provisioned via committed daemon JVM criteria (`gradle/gradle-daemon-jvm.properties`), the build SHALL compile with an auto-provisioned JDK 21 toolchain (Foojay resolver) targeting Java 8 bytecode (`--release 8`), and SWT SHALL resolve from Maven Central pinned to the newest release whose class files still target Java 8. The sources SHALL remain outside the Cargo workspace (root `Cargo.toml` `exclude`).
+The SWT test app SHALL build via the checked-in Gradle wrapper (current Gradle) driven by `just build-test-app-swt`, requiring only a `java` (8+) on PATH: the wrapper client SHALL run on that JVM, the Gradle daemon JVM SHALL be auto-provisioned via committed daemon JVM criteria (`gradle/gradle-daemon-jvm.properties`), the build SHALL compile with an auto-provisioned JDK 21 toolchain (Foojay resolver) targeting Java 8 bytecode (`--release 8`), and SWT SHALL resolve from Maven Central.
 
 #### Scenario: Clean build with only the PATH JDK
 - **WHEN** `just build-test-app-swt` runs on a machine with any JDK 8+ on PATH (and network access on first run)
-- **THEN** the build compiles against the auto-provisioned JDK 21 toolchain with `--release 8`, resolves SWT from Maven Central, and produces a launchable distribution under `apps/test-app-swt/build/install/` without any manually installed JDK or library
-
-#### Scenario: Cargo workspace is unaffected
-- **WHEN** `cargo metadata` (or `just check`) runs after the app directory is added
-- **THEN** the workspace resolves without errors because `apps/test-app-swt` is listed in the root `Cargo.toml` `exclude`
+- **THEN** the build compiles against the auto-provisioned JDK 21 toolchain with `--release 8`, resolves SWT from Maven Central at its pin, the newest SWT release whose class files still target Java 8, and produces a launchable distribution under `apps/test-app-swt/build/install/` without any manually installed JDK or library
 
 #### Scenario: Unavailable dependencies fail fast, acceptance skips softly
 - **WHEN** the fixture cannot be built (e.g. no network on first run) and the Windows acceptance lane runs
 - **THEN** the build step reports the actionable cause, and the SWT acceptance suites skip with a clear message instead of failing the lane
+
+### Requirement: Outside the Cargo workspace
+The SWT test app's sources SHALL remain outside the Cargo workspace (root `Cargo.toml` `exclude`).
+
+#### Scenario: Cargo workspace is unaffected
+- **WHEN** `cargo metadata` (or `just check`) runs after the app directory is added
+- **THEN** the workspace resolves without errors because `apps/test-app-swt` is listed in the root `Cargo.toml` `exclude`
 
 ### Requirement: Runs on Java 8 and Java 21 runtimes
 The built fixture SHALL run unmodified on a genuine Java 8 runtime and on the JDK 21 toolchain. A Java 8 toolchain (Temurin via the Foojay resolver — auto-provisioned, nothing installed manually) SHALL be available for launching, the launch path SHALL select the runtime explicitly (never the ambient PATH `java`), and the acceptance lane SHALL launch the fixture on the Java 8 runtime by default — matching the legacy SWT applications the fixture represents.
@@ -42,11 +45,15 @@ The app SHALL implement the `test-app-blueprint` CLI contract: `--title <text>` 
 - **THEN** it prints a usage message naming the unknown argument and exits with a non-zero code
 
 ### Requirement: Blueprint core-tier catalog
-The app SHALL implement the `test-app-blueprint` core-tier control catalog under the blueprint's canonical names, wired through SWT accessible names (SWT exposes no AutomationId equivalent — the accessible name is the locator contract; name overrides via `getAccessible().addAccessibleListener` where control text is not the name): `main-window` (shell), `button-basic` with `status-label` (`clicks-<n>` counter), `checkbox-basic`, `groupbox-basic` (SWT `Group`) grouping `radio-first`/`radio-second`, `textfield-basic`, `textarea-basic` (multi-line, `SWT.MULTI`), `label-basic`, `text-basic` (plain text label), `image-basic` (an image label), `combobox-basic` with items, `list-basic` with `list-item-1..5`, `tree-basic` with three levels of `tree-node-*`, menu bar `main-menubar` with menus `menu-file`, `menu-edit` (incl. submenu `menu-edit-more` with `menu-edit-sub-*` items), and `menu-help`, `context-menu` with items and submenu `ctx-more`, and dialogs `dialog-modeless`/`dialog-modal`. Activating any menu item or dialog button SHALL report its ident through the always-visible `last-action-<ident>` label (`last-action-none` until the first activation); controls SHALL NOT change their own accessible names on activation. Additions later SHALL NOT change existing names; surfaced UIA names SHALL be verified against the running fixture before the acceptance suites encode them.
+The app SHALL implement the `test-app-blueprint` core-tier control catalog under the blueprint's canonical names, wired through SWT accessible names (SWT exposes no AutomationId equivalent — the accessible name is the locator contract; name overrides via `getAccessible().addAccessibleListener` where control text is not the name). Additions later SHALL NOT change existing names; surfaced UIA names SHALL be verified against the running fixture before the acceptance suites encode them.
 
 #### Scenario: Core tier enumerable through UIA
 - **WHEN** the Windows UIA provider walks the tree under the fixture's shell (real-provider verification)
-- **THEN** every core-tier control resolves under its canonical name, and no interactive control reports an empty or duplicate name
+- **THEN** every core-tier control resolves under its canonical name: `main-window` (shell), `button-basic` with `status-label`, `checkbox-basic`, `groupbox-basic` (SWT `Group`) grouping `radio-first`/`radio-second`, `textfield-basic`, `textarea-basic` (multi-line, `SWT.MULTI`), `label-basic`, `text-basic` (plain text label), `image-basic` (an image label), `combobox-basic` with items, `list-basic` with `list-item-1..5`, `tree-basic` with three levels of `tree-node-*`, menu bar `main-menubar` with menus `menu-file`, `menu-edit` (incl. submenu `menu-edit-more` with `menu-edit-sub-*` items), and `menu-help`, `context-menu` with items and submenu `ctx-more`, and dialogs `dialog-modeless`/`dialog-modal`
+- **AND** no interactive control reports an empty or duplicate name
+
+### Requirement: Blueprint action observables
+Activating `button-basic` SHALL advance the `clicks-<n>` counter of `status-label`, and activating any menu item or dialog button SHALL report its ident through the always-visible `last-action-<ident>` label (`last-action-none` until the first activation); controls SHALL NOT change their own accessible names on activation.
 
 #### Scenario: Click updates the observable
 - **WHEN** `button-basic` is activated twice
@@ -57,7 +64,7 @@ The app SHALL implement the `test-app-blueprint` core-tier control catalog under
 - **THEN** an element named `last-action-menu-file-new` is resolvable in the tree, and `menu-file-new` keeps its name
 
 ### Requirement: Catalog-suite onboarding
-The fixture SHALL be onboarded to the catalog acceptance suite via a self-contained `tests/acceptance/swt/catalog.robot` that replicates the blueprint's canonical catalog test set with its launch configuration (installDist launcher from `PLATYNUI_TEST_APP_SWT_BIN`, Java 8 runtime by default) and declares the catalog tests; SWT/UIA limitations SHALL surface as documented skips naming the limitation. The canonical test set and observables are defined by the blueprint (reference implementation in `add-qml-test-app`) and SHALL NOT be given SWT-specific variants.
+The fixture SHALL be onboarded to the catalog acceptance suite via a self-contained `tests/acceptance/swt/catalog.robot` that replicates the blueprint's canonical catalog test set with its launch configuration (installDist launcher from `PLATYNUI_TEST_APP_SWT_BIN`, Java 8 runtime by default); SWT/UIA limitations SHALL surface as documented skips naming the limitation. The canonical test set and observables are defined by the blueprint and SHALL NOT be given SWT-specific variants.
 
 #### Scenario: Catalog suite runs from launch configuration alone
 - **WHEN** `catalog.robot` runs in the Windows acceptance lane with the fixture built

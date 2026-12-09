@@ -1,19 +1,22 @@
 ## ADDED Requirements
 
 ### Requirement: Self-bootstrapping build via Gradle wrapper with OpenJFX from Maven Central
-The JavaFX test app SHALL build via the checked-in Gradle wrapper (current Gradle) driven by a `just` recipe (`just build-test-app-javafx`), requiring only a `java` (8+) on PATH: the wrapper client SHALL run on that JVM, the Gradle daemon JVM SHALL be auto-provisioned via committed daemon JVM criteria (`gradle/gradle-daemon-jvm.properties`), the build SHALL declare a Java 21 toolchain that Gradle auto-provisions via the Foojay resolver, and JavaFX SHALL resolve from Maven Central through the official `org.openjfx.javafxplugin` plugin (pinned version, platform-classified artifacts, module path handled by the plugin). The sources SHALL remain outside the Cargo workspace (root `Cargo.toml` `exclude`).
+The JavaFX test app SHALL build via the checked-in Gradle wrapper (current Gradle) driven by `just build-test-app-javafx`, requiring only a `java` (8+) on PATH: the wrapper client SHALL run on that JVM, the Gradle daemon JVM SHALL be auto-provisioned via committed daemon JVM criteria (`gradle/gradle-daemon-jvm.properties`), the build SHALL declare a Java 21 toolchain that Gradle auto-provisions via the Foojay resolver, and JavaFX SHALL resolve from Maven Central.
 
 #### Scenario: Clean build with only the PATH JDK
 - **WHEN** `just build-test-app-javafx` runs on a machine with any JDK 8+ on PATH (and network access on first run)
-- **THEN** the build compiles against the auto-provisioned JDK 21 toolchain, resolves the pinned OpenJFX artifacts with Windows natives from Maven Central, and produces a launchable distribution under `apps/test-app-javafx/build/install/` whose start script carries the required module-path configuration
-
-#### Scenario: Cargo workspace is unaffected
-- **WHEN** `cargo metadata` (or `just check`) runs after the app directory is added
-- **THEN** the workspace resolves without errors because `apps/test-app-javafx` is listed in the root `Cargo.toml` `exclude`
+- **THEN** the build compiles against the auto-provisioned JDK 21 toolchain, resolves the pinned, platform-classified OpenJFX artifacts with Windows natives from Maven Central through the official `org.openjfx.javafxplugin` plugin, and produces a launchable distribution under `apps/test-app-javafx/build/install/` whose start script carries the module-path configuration the plugin assembles
 
 #### Scenario: Unavailable dependencies fail fast, acceptance skips softly
 - **WHEN** the fixture cannot be built (e.g. no network on first run) and the Windows acceptance lane runs
 - **THEN** the build step reports the actionable cause, and the JavaFX acceptance suites skip with a clear message instead of failing the lane
+
+### Requirement: Outside the Cargo workspace
+The JavaFX test app's sources SHALL remain outside the Cargo workspace (root `Cargo.toml` `exclude`).
+
+#### Scenario: Cargo workspace is unaffected
+- **WHEN** `cargo metadata` (or `just check`) runs after the app directory is added
+- **THEN** the workspace resolves without errors because `apps/test-app-javafx` is listed in the root `Cargo.toml` `exclude`
 
 ### Requirement: Blueprint CLI contract
 The app SHALL implement the `test-app-blueprint` CLI contract: `--title <text>` (stage title, default "PlatynUI JavaFX TestApp"), `--auto-close <seconds>` (self-terminate for CI), and `--open-modal` (additionally open the modal dialog at startup). Unknown arguments SHALL fail with a usage message and a non-zero exit code.
@@ -31,11 +34,15 @@ The app SHALL implement the `test-app-blueprint` CLI contract: `--title <text>` 
 - **THEN** it prints a usage message naming the unknown argument and exits with a non-zero code
 
 ### Requirement: Blueprint core-tier catalog
-The app SHALL implement the `test-app-blueprint` core-tier control catalog under the blueprint's canonical names, wired via JavaFX's accessibility API (`setAccessibleText`; JavaFX exposes no AutomationId equivalent — the accessible name is the locator contract): `main-window` (stage), `button-basic` with `status-label` (`clicks-<n>` counter), `checkbox-basic`, `groupbox-basic` (a `TitledPane`/titled group) grouping `radio-first`/`radio-second`, `textfield-basic`, `textarea-basic` (multi-line `TextArea`), `label-basic`, `text-basic` (plain `Text` node), `image-basic` (`ImageView`), `combobox-basic` with items, `list-basic` with `list-item-1..5`, `tree-basic` with three levels of `tree-node-*`, menu bar `main-menubar` with menus `menu-file`, `menu-edit` (incl. submenu `menu-edit-more` with `menu-edit-sub-*` items), and `menu-help`, `context-menu` with items and submenu `ctx-more`, and dialogs `dialog-modeless`/`dialog-modal`. Activating any menu item or dialog button SHALL report its ident through the always-visible `last-action-<ident>` label (`last-action-none` until the first activation); controls SHALL NOT change their own accessible names on activation. Additions later SHALL NOT change existing names; surfaced UIA names SHALL be verified against the running fixture before the acceptance suites encode them.
+The app SHALL implement the `test-app-blueprint` core-tier control catalog under the blueprint's canonical names, wired via JavaFX's accessibility API (`setAccessibleText`; JavaFX exposes no AutomationId equivalent — the accessible name is the locator contract). Additions later SHALL NOT change existing names; surfaced UIA names SHALL be verified against the running fixture before the acceptance suites encode them.
 
 #### Scenario: Core tier enumerable through UIA
 - **WHEN** the Windows UIA provider walks the tree under the fixture's window (real-provider verification; JavaFX activates its UIA layer on demand, so assertions poll rather than assume immediate availability)
-- **THEN** every core-tier control resolves under its canonical name, and no interactive control reports an empty or duplicate name
+- **THEN** every core-tier control resolves under its canonical name: `main-window` (stage), `button-basic` with `status-label`, `checkbox-basic`, `groupbox-basic` (a `TitledPane`/titled group) grouping `radio-first`/`radio-second`, `textfield-basic`, `textarea-basic` (multi-line `TextArea`), `label-basic`, `text-basic` (plain `Text` node), `image-basic` (`ImageView`), `combobox-basic` with items, `list-basic` with `list-item-1..5`, `tree-basic` with three levels of `tree-node-*`, menu bar `main-menubar` with menus `menu-file`, `menu-edit` (incl. submenu `menu-edit-more` with `menu-edit-sub-*` items), and `menu-help`, `context-menu` with items and submenu `ctx-more`, and dialogs `dialog-modeless`/`dialog-modal`
+- **AND** no interactive control reports an empty or duplicate name
+
+### Requirement: Blueprint action observables
+Activating `button-basic` SHALL advance the `clicks-<n>` counter of `status-label`, and activating any menu item or dialog button SHALL report its ident through the always-visible `last-action-<ident>` label (`last-action-none` until the first activation); controls SHALL NOT change their own accessible names on activation.
 
 #### Scenario: Click updates the observable
 - **WHEN** `button-basic` is activated twice
@@ -46,7 +53,7 @@ The app SHALL implement the `test-app-blueprint` core-tier control catalog under
 - **THEN** an element named `last-action-menu-file-new` is resolvable in the tree, and `menu-file-new` keeps its name
 
 ### Requirement: Catalog-suite onboarding
-The fixture SHALL be onboarded to the catalog acceptance suite via a self-contained `tests/acceptance/javafx/catalog.robot` that replicates the blueprint's canonical catalog test set with its launch configuration (installDist launcher from `PLATYNUI_TEST_APP_JAVAFX_BIN`) and declares the catalog tests; JavaFX/UIA limitations SHALL surface as documented skips naming the limitation. The canonical test set and observables are defined by the blueprint (reference implementation in `add-qml-test-app`) and SHALL NOT be given JavaFX-specific variants.
+The fixture SHALL be onboarded to the catalog acceptance suite via a self-contained `tests/acceptance/javafx/catalog.robot` that replicates the blueprint's canonical catalog test set with its launch configuration (installDist launcher from `PLATYNUI_TEST_APP_JAVAFX_BIN`); JavaFX/UIA limitations SHALL surface as documented skips naming the limitation. The canonical test set and observables are defined by the blueprint and SHALL NOT be given JavaFX-specific variants.
 
 #### Scenario: Catalog suite runs from launch configuration alone
 - **WHEN** `catalog.robot` runs in the Windows acceptance lane with the fixture built

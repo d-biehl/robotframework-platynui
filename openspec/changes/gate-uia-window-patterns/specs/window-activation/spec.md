@@ -4,7 +4,7 @@
 
 ### Requirement: Activation requests no focus change inside the window
 
-Activating a window SHALL bring the element's top-level window to the front and make it the active window. This applies to Activate Window, Bring To Front, and the implicit activation before the pointer keywords, Highlight, Take Screenshot, Focus and the keyboard keywords. PlatynUI SHALL NOT, as part of the activation, request that the keyboard focus move to the element the activation was requested for, or to any other element inside the window. Where the focus goes inside the window is then up to the application and the platform. A keyword's own action may still move it: Focus, a keyboard keyword with a target, or a click that the application answers with focus.
+Activate Window, Bring To Front and the implicit activation before the pointer and keyboard keywords, Focus, Highlight and Take Screenshot SHALL bring the element's top-level window to the front and make it the active window. PlatynUI SHALL NOT, as part of the activation, request that the keyboard focus move to the element or to any other element inside the window. A keyword's own action may still move it: Focus, a keyboard keyword with a target, or a click the application answers with focus.
 
 #### Scenario: Highlight of another element leaves the focused text field focused
 

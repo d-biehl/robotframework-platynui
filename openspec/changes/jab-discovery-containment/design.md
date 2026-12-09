@@ -229,7 +229,7 @@ For every held window, the router:
 
 A set-aside window the bridge never served stays unclaimed. Examples are a JVM whose very first call stalled at start-up, or a window without the bridge whose call was stuck on another JVM. Its UI Automation shell stays as it is today, and no provider claims a window that no backend has shown it can serve.
 
-This extends `java-provider`'s rule that a window is claimed exactly when a backend can serve it, by the held window of a backend that served it. So `java-provider` gets a delta, and so do the two single-appearance requirements, since a held window is claimed but shown by no provider. The classifier's doc (`crates/core/src/platform/java.rs:151-153`) gains the held case. `native:JvmAccessibilityReachable` stays true for a held window, because the bridge did reach it.
+This extends `java-provider`'s rule that a window is claimed exactly when a backend can serve it, by the held window of a backend that served it. So `java-provider` gets a delta, and so does single appearance in both JAB specs (in `jab-hit-test` as a new requirement for a point over a held window), since a held window is claimed but shown by no provider. The classifier's doc (`crates/core/src/platform/java.rs:151-153`) gains the held case. `native:JvmAccessibilityReachable` stays true for a held window, because the bridge did reach it.
 
 *Alternatives rejected:*
 

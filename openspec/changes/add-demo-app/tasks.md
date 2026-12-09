@@ -39,7 +39,7 @@
   - prices: Cappuccino L + oat + shot + 2× Croissant = 9.20; Latte M − 20 % = 0.72 / 2.88; change from 10.00 = 0.80;
   - en/de number formatting;
   - quantity validation (`ten`, `-1`, `12`);
-  - every seed invariant from the spec's data requirement;
+  - every seed invariant from the spec's seed requirements (products and prices, order history, stock);
   - argument parsing: unknown option, `--lang fr` and `--delay-factor -1` give a non-zero exit, and `--register 2` is accepted.
 - [ ] 3.2 Add `tests/acceptance/demo/`:
   - `__init__.robot`, tagged `acceptance` and `real`, launching nothing;

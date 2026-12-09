@@ -31,7 +31,7 @@ See proposal.md for why the site exists and specs/user-docs-site/spec.md for wha
 
 **Non-Goals:**
 - Writing the bulk of the content. Concepts, guides, tools and troubleshooting follow in later changes or commits.
-- Generating the keyword reference, which belongs to the RobotCode generator change.
+- Generating the keyword reference, which belongs to the RobotCode generator change. The reference will be generated with RobotCode's Markdown generator for Robot Framework library documentation, not with Robot Framework's `libdoc` tool.
 - Translations (Starlight's i18n stays unused for now), versioned docs, a custom domain, and site search tuning beyond Starlight's built-in search.
 
 ## Decisions

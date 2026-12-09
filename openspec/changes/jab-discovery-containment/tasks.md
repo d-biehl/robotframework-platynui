@@ -33,7 +33,8 @@ No Robot Framework suite is added: the property lives inside the provider, and t
   - the call 2.1 uses to hold the bridge: a vm-targeted call aimed at A that reaches its EDT;
   - the 250 ms bound, raised in the `jab-provider` delta if a normal answer takes longer;
   - the re-probe cap, raised in the `jab-provider` delta if needed, in:
-    - *Asking again*;
+    - *Re-probes of a set-aside window back off*;
+    - *Set-aside windows whose failures are not attributed share one interval*;
     - *A set-aside window is asked again on a doubling interval*;
     - *The other JVM's windows return once the bridge answers*;
   - whether the bridge client sends window calls to the window's own JVM alone, which decides the attribution of window-call failures;
@@ -95,7 +96,7 @@ No Robot Framework suite is added: the property lives inside the provider, and t
   - the shared state of decision 4 with all its parts, empty and unused: the in-flight record type with its holder kinds (job, release, and message handling with an optional sending window and pid), the set-aside store, the held-window memory and the vm→pid map.
 
   Verify that `just test-crate platynui-provider-java-jab` still passes.
-- [ ] 3.2 Unit tests with a fake pump thread whose phases run under test-controlled gates standing in for a stuck call, release or message. They cover the scenarios of *Robustness against unresponsive JVMs*. Each case is marked with what it does today:
+- [ ] 3.2 Unit tests with a fake pump thread whose phases run under test-controlled gates standing in for a stuck call, release or message. They cover the scenarios of *Robustness against unresponsive JVMs*, *A call that never started does not count against its JVM*, *Calls fail at once while the bridge is held* and *A failure inside one bridge call fails that call only*. Each case is marked with what it does today:
   - a call that never started fails as busy, never runs and is not counted (fails today);
   - B's next call succeeds as soon as A's stuck call has returned (passes today);
   - a call aimed at a JVM that ran through its own deadline is blamed, and the threshold degrades its JVM (passes today);
@@ -196,7 +197,7 @@ No Robot Framework suite is added: the property lives inside the provider, and t
 
 ## 7. The report
 
-- [ ] 7.1 Unit tests for the scenarios of *A JVM that does not answer is reported once per episode, naming its process*. They use the log capture at `provider.rs:688-717`, and run the fake pump thread under a clone of the same `Dispatch` with thread names in each line. Cases:
+- [ ] 7.1 Unit tests for the scenarios of *A JVM that does not answer is reported once per episode, naming its process* and of the requirements on the report that follow it in the `jab-provider` delta. They use the log capture at `provider.rs:688-717`, and run the fake pump thread under a clone of the same `Dispatch` with thread names in each line. Cases:
   - one warning per episode, from the desktop pass, with `pid`, `call`, `timeout_ms`, `elapsed_ms` and the consequence, and debug records while it lasts;
   - the same from a stall met while listing an application's windows, and from a read that becomes a missing value;
   - the end, at debug and nothing at info, when:

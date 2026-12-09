@@ -8,12 +8,7 @@ How the PlatynUI Inspector reports a failure that ends it, so that the user alwa
 
 ### Requirement: A failure that ends the Inspector is reported once
 
-The Inspector SHALL report each failure that ends it: a command line it cannot use, a PlatynUI runtime it cannot create, and a window, renderer or event loop that fails. A panic is not such a failure and is not covered here. The report takes one of two forms:
-
-- A command line it cannot use SHALL be reported with the command-line parser's usage message, which names the rejected argument, and SHALL end the Inspector with exit code 2.
-- Every other failure SHALL be reported as one line, `Error: ` followed by the reason, and SHALL end the Inspector with exit code 1.
-
-Both Inspector binaries SHALL report alike: `platynui-inspector-rs`, built from the repository, and `platynui-inspector`, which the wheel installs. On Linux and macOS the report SHALL go to standard error. Where it goes on Windows is set by the requirements below. The Inspector SHALL NOT also log the failure as a diagnostic record.
+The Inspector SHALL report each failure that ends it, other than a panic: a command line it cannot use, a PlatynUI runtime it cannot create, and a failing window, renderer or event loop. Except for an unusable command line, the report SHALL be one line, `Error: ` followed by the reason, and the exit code SHALL be 1. On Linux and macOS the report SHALL go to standard error; on Windows the requirements below set where. The Inspector SHALL NOT also log the failure as a diagnostic record.
 
 #### Scenario: A window that cannot be opened is reported in one line
 
@@ -24,6 +19,10 @@ Both Inspector binaries SHALL report alike: `platynui-inspector-rs`, built from 
 - **AND** no line SHALL start with `Inspector exited with error:`
 - **NOTE:** Automated on Linux; the test runs the built binary, and no display is needed.
 
+### Requirement: A command line the Inspector cannot use is reported with the parser's usage message
+
+The Inspector SHALL report a command line it cannot use with the command-line parser's usage message, which names the rejected argument, and SHALL then end with exit code 2.
+
 #### Scenario: A command line the Inspector cannot use
 
 - **GIVEN** any environment
@@ -31,6 +30,10 @@ Both Inspector binaries SHALL report alike: `platynui-inspector-rs`, built from 
 - **THEN** it SHALL exit with code 2
 - **AND** its report SHALL name `verbose` and list the accepted level names
 - **NOTE:** Automated on Linux by running the built binary. On Windows, where the report goes is covered by the terminal and dialog scenarios below.
+
+### Requirement: Both Inspector binaries report a failure alike
+
+`platynui-inspector-rs`, built from the repository, and `platynui-inspector`, which the wheel installs, SHALL report a failure that ends them alike.
 
 #### Scenario: Both binaries report alike
 
@@ -54,14 +57,7 @@ When the Inspector cannot create its PlatynUI runtime, it SHALL report the failu
 
 ### Requirement: On Windows, a release build started from a terminal prints there while it starts
 
-A Windows release build of the Inspector can start without a standard error that is a file or a pipe while its parent process has a console, as when it is started from Command Prompt, PowerShell or Windows Terminal. In that case the Inspector SHALL write to that console from the moment it starts until its window is up. That output covers:
-
-- its help and version output;
-- a usage error;
-- the diagnostics that the level setting lets through;
-- a failure that ends it before its window is up.
-
-Once its window is up, the Inspector SHALL stop using that console, so that neither closing the terminal nor pressing Ctrl+C in it ends the Inspector. A Windows debug build, which is a console program, SHALL keep its behavior.
+When a Windows release build of the Inspector starts without a standard error that is a file or a pipe, and its parent process has a console, as in Command Prompt, PowerShell or Windows Terminal, the Inspector SHALL write to that console from its start until its window is up: its help and version output, a usage error, the diagnostics the level setting lets through, and a failure that ends it before then. A Windows debug build, which is a console program, SHALL keep its behavior.
 
 #### Scenario: The help reaches the terminal
 
@@ -95,6 +91,10 @@ Once its window is up, the Inspector SHALL stop using that console, so that neit
 - **AND** the Inspector's window SHALL appear, drawn by the default renderer
 - **NOTE:** Real Windows only, release build.
 
+### Requirement: On Windows, a release build stops using the terminal once its window is up
+
+Once its window is up, a Windows release build that writes to its parent's console SHALL stop using that console, so that neither closing the terminal nor pressing Ctrl+C in it ends the Inspector.
+
 #### Scenario: Once its window is up, the Inspector no longer depends on the terminal
 
 - **GIVEN** a release build started from a terminal, whose window has appeared
@@ -124,13 +124,7 @@ When a Windows release build starts with its standard error connected to a file 
 
 ### Requirement: On Windows, a failure with nowhere else to go is shown in a dialog
 
-A Windows release build can end with a failure while it has neither a standard error it was given nor its parent's console. This happens when it is started from Explorer, the Start menu, the Run dialog or a shortcut, or after it has stopped using the terminal it was started from. In that case the Inspector SHALL show an error dialog before it ends. The dialog SHALL:
-
-- name the PlatynUI Inspector;
-- show the reason the report carries, which for a usage error is the parser's message;
-- say how to see the Inspector's diagnostics.
-
-The Inspector SHALL end once the dialog is dismissed, with the exit code the report defines. It SHALL NOT show the dialog in any other case.
+When a Windows release build ends with a failure while it has neither a standard error it was given nor its parent's console, as after a start from Explorer, the Start menu, the Run dialog or a shortcut, or once it has stopped using its terminal, it SHALL show an error dialog and end once the dialog is dismissed, with the report's exit code. The dialog SHALL name the PlatynUI Inspector, show the report's reason (for a usage error, the parser's message), and say how to see the diagnostics.
 
 #### Scenario: A start failure without a terminal
 
@@ -147,6 +141,10 @@ The Inspector SHALL end once the dialog is dismissed, with the exit code the rep
 - **THEN** an error dialog SHALL show the usage message, which names `verbose`
 - **AND** the Inspector process SHALL end once the dialog is dismissed
 - **NOTE:** Real Windows only, release build.
+
+### Requirement: On Windows, the dialog is shown only when nothing else can carry the report
+
+The Inspector SHALL NOT show the error dialog in any case other than the one the previous requirement names: not while it has a standard error it was given, and not while it writes to a console, its parent's or its own.
 
 #### Scenario: The dialog is chosen only when nothing else can carry the report
 

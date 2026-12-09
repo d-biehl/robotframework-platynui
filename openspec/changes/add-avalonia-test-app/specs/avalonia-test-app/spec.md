@@ -8,7 +8,7 @@ The Avalonia fixture application: the Avalonia row of the fixture technology mat
 
 ### Requirement: Blueprint catalog from Avalonia standard controls
 
-The fixture SHALL implement the blueprint's core tier and the extended tier's slider, progress bar and tab control, under the canonical names and with the blueprint's name-based observables (capability `test-app-blueprint`). It SHALL build them only from controls that the Avalonia packages it depends on provide, and SHALL NOT draw or implement controls of its own. The extended tier's table SHALL be absent, because it would need a separate package, and the fixture README SHALL say so. The fixture SHALL NOT implement the custom-controls chapter.
+The fixture SHALL implement the blueprint's core tier and the extended tier's slider, progress bar and tab control, under the canonical names and with the blueprint's name-based observables (capability `test-app-blueprint`). It SHALL build them only from controls of the Avalonia packages it depends on, and SHALL NOT draw or implement controls of its own. The extended tier's table SHALL be absent, and the fixture README SHALL say so. The fixture SHALL NOT implement the custom-controls chapter.
 
 #### Scenario: Core tier enumerable through AT-SPI
 
@@ -86,10 +86,7 @@ The fixture SHALL support `--title <text>` with the default `PlatynUI Avalonia T
 
 ### Requirement: Reproducible build with the current .NET SDK
 
-The fixture SHALL build with the .NET 10 SDK and with package versions that are pinned and locked. `just build-test-app-avalonia` SHALL build it to a fixed path, with the SDK selection pinned to the .NET 10 feature bands. The build SHALL fail instead of building with an SDK outside that pin:
-
-- A machine without a `dotnet` command SHALL get a message naming the .NET 10 SDK.
-- A machine whose SDKs the pin does not admit SHALL get the SDK's message naming the requested version.
+The fixture SHALL build with the .NET 10 SDK and pinned, locked package versions. `just build-test-app-avalonia` SHALL build it to a fixed path, with the SDK selection pinned to the .NET 10 feature bands. The build SHALL fail, naming the required SDK, instead of building without a `dotnet` command or with an SDK outside that pin.
 
 The lanes SHALL launch the built executable directly, so that the process they start is the fixture's own process. The fixture SHALL stay outside the Cargo workspace.
 
@@ -116,7 +113,7 @@ The lanes SHALL launch the built executable directly, so that the process they s
 
 - **GIVEN** a `dotnet` whose installed SDKs the fixture's SDK pin does not admit
 - **WHEN** `just build-test-app-avalonia` runs
-- **THEN** it fails with a message naming the requested SDK version, and builds nothing
+- **THEN** it fails with the SDK's own message naming the requested SDK version, and builds nothing
 
 #### Scenario: The Cargo workspace does not see the fixture
 
@@ -127,13 +124,6 @@ The lanes SHALL launch the built executable directly, so that the process they s
 ### Requirement: Lanes on X11, on Wayland through XWayland, and on Windows
 
 The fixture's acceptance suites SHALL carry no platform tag, so that the X11 lane, the Wayland lane and the Windows lane all select them. On Linux the fixture SHALL run on Avalonia's X11 backend and SHALL NOT use Avalonia's native Wayland backend, because that backend exposes no accessibility. On the Wayland lane it therefore runs through the XWayland of the lane's session, as it does on a Wayland desktop.
-
-- Both Linux sessions SHALL build the fixture before any suite runs and hand its path over as `PLATYNUI_TEST_APP_AVALONIA_BIN`.
-- A failed build SHALL end the session with a message naming the .NET 10 SDK and `just build-test-app-avalonia`, before any suite runs.
-- The Windows lane SHALL build it as a prerequisite before any suite runs.
-- Without the hand-over, for example in a run inside an already established session, the suites SHALL use the path `just build-test-app-avalonia` builds to.
-- A suite that is selected while the fixture path it resolves names no executable SHALL fail with a message naming `just build-test-app-avalonia`, and SHALL NOT skip.
-- On Linux, a suite that is selected while no X display is available SHALL fail with a message saying that the fixture needs an X display, and that a compositor session provides one only when started with `--xwayland`. It SHALL NOT skip.
 
 #### Scenario: Every lane selects the fixture's suites
 
@@ -153,12 +143,20 @@ The fixture's acceptance suites SHALL carry no platform tag, so that the X11 lan
 - **AND** the fixture's window is served through the session's XWayland, not over the Wayland protocol
 - **NOTE** Verifiable only on the real Wayland lane, for example from the display connections the fixture's process holds.
 
+### Requirement: The lanes build the fixture and hand it over
+
+Both Linux sessions SHALL build the fixture before any suite runs and hand its path over as `PLATYNUI_TEST_APP_AVALONIA_BIN`. A failed build SHALL end the session with a message naming the .NET 10 SDK and `just build-test-app-avalonia`, before any suite runs. The Windows lane SHALL build it as a prerequisite before any suite runs. Without the hand-over, for example in a run inside an already established session, the suites SHALL use the path `just build-test-app-avalonia` builds to.
+
 #### Scenario: A failing fixture build ends a Linux session before the suites
 
 - **GIVEN** a `dotnet` on `PATH` that cannot build the fixture, for example one without a .NET 10 SDK
 - **WHEN** `just test-acceptance-x11` or `just test-acceptance-compositor` runs
 - **THEN** the run ends with a non-zero exit code and a message naming the .NET 10 SDK and `just build-test-app-avalonia`
 - **AND** no suite has run
+
+### Requirement: Missing prerequisites fail the fixture's suites
+
+A suite that is selected while the fixture path it resolves names no executable SHALL fail with a message naming `just build-test-app-avalonia`, and SHALL NOT skip. On Linux, a suite that is selected while no X display is available SHALL fail with a message saying that the fixture needs an X display, and that a compositor session provides one only when started with `--xwayland`. It SHALL NOT skip.
 
 #### Scenario: A missing fixture fails with guidance
 
@@ -177,14 +175,6 @@ The fixture's acceptance suites SHALL carry no platform tag, so that the X11 lan
 
 The catalog suite SHALL address catalog controls by their names alone, relative to the fixture's application node, and SHALL use role unions only to find windows. It SHALL NOT contain per-platform variants of a locator.
 
-A difference between the bridges or the lanes that name-only locators cannot absorb SHALL be verified on each affected lane and documented in the fixture README. The affected test SHALL then be handled by the first rule that fits:
-
-- **Behavior that exists on exactly one lane** is scoped to that lane by its platform tag. A platform tag confines a test to exactly one lane, because each lane excludes every foreign platform tag.
-- **A limitation of the toolkit that holds on every lane** stays as the blueprint's documented skip.
-- **A difference that holds on some lanes but not all** keeps the test on every lane. The test asserts only the facts that hold on all of them, as the blueprint's documented-deviation rule describes.
-
-A defect of PlatynUI SHALL NOT be handled by any of these rules. It is fixed in PlatynUI, and until then the affected test fails.
-
 #### Scenario: The same catalog test passes unchanged on every lane
 
 - **GIVEN** the catalog suite's test for `list-item-3`
@@ -200,6 +190,14 @@ A defect of PlatynUI SHALL NOT be handled by any of these rules. It is fixed in 
 - **AND** `last-action-ctx-copy` appears
 - **NOTE** Verifiable only against real providers.
 
+### Requirement: Lane differences are handled by the first fitting rule
+
+A bridge or lane difference that name-only locators cannot absorb SHALL be verified on each affected lane and documented in the fixture README. The affected test SHALL then be handled by the first rule that fits:
+
+- **Behavior on exactly one lane** is scoped to that lane by its platform tag.
+- **A toolkit limitation on every lane** stays the blueprint's documented skip.
+- **A difference on some lanes but not all** keeps the test on every lane, asserting only the facts that hold on all of them.
+
 #### Scenario: A difference on some lanes narrows the assertion, not the selection
 
 - **GIVEN** a catalog behavior that the UIA bridge provably cannot show while both Linux lanes show it
@@ -212,6 +210,17 @@ A defect of PlatynUI SHALL NOT be handled by any of these rules. It is fixed in 
 - **GIVEN** a catalog behavior that Avalonia provably cannot show on any lane
 - **WHEN** the catalog suite runs
 - **THEN** the affected test is skipped with a message naming the limitation and the README section that documents it
+
+### Requirement: PlatynUI defects are not absorbed by the suites
+
+A defect of PlatynUI SHALL NOT be handled by any of the rules for bridge and lane differences: not by a platform tag, a documented skip or a narrowed assertion. It is fixed in PlatynUI, and until then the affected test fails.
+
+#### Scenario: A PlatynUI defect fails the affected test
+
+- **GIVEN** a catalog behavior that a lane does not show because of a defect of PlatynUI
+- **WHEN** the catalog suite runs on that lane
+- **THEN** the affected test fails
+- **AND** it is neither scoped away by a platform tag, nor skipped, nor narrowed in its assertion
 
 ### Requirement: One application level on a real Avalonia tree
 

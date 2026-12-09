@@ -1,9 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Delivery as an opt-in package
-The agent artifact SHALL be delivered in a separate installable package, discovered through the `platynui.providers` entry-point group. Discovery SHALL ask a Python interpreter of the environment the runtime belongs to: where the runtime runs inside Python, the interpreter it runs in, which the Python extension names once, when it is imported; for a standalone binary, the co-located environment interpreter. A host whose executable is not a Python interpreter — a frozen application, or an application that embeds Python — SHALL NOT be named, and discovery then infers the environment as a standalone binary does. Discovery SHALL NOT call into the Python interpreter of the process that hosts the runtime, so that it cannot deadlock a runtime call, and naming the interpreter SHALL neither read package metadata nor import any package. An explicit configuration setting, and after it the `PLATYNUI_JAVA_AGENT_JAR` environment variable, SHALL override discovery; a path that either of them names and that is not a file SHALL be reported as such and SHALL NOT be replaced by a discovered artifact.
-
-Installing that package SHALL be the consent for in-JVM instrumentation: when it is absent, Java agent support SHALL be reported unavailable with an actionable diagnostic that names the install, and nothing SHALL be injected. Every other reason why the artifact cannot be resolved — an explicit path that is not a file, an installed package that is broken or of another version, an environment interpreter that cannot be run or does not give a discovery answer — SHALL be reported with its own cause and remedy, carrying the package's or the interpreter's own message where there is one, and SHALL NOT name installing the package as the remedy. (Whether a detected JVM is then attached *automatically*, and how loudly an unresolved artifact is reported, is the consuming provider's policy — see `java-provider`.)
+The agent artifact SHALL be delivered in a separate installable package, discovered through the `platynui.providers` entry-point group — asked of the Python interpreter the runtime runs in, and of the co-located environment interpreter for standalone binaries; an explicit configuration setting SHALL override discovery. Installing that package SHALL be the consent for in-JVM instrumentation: when it is absent, Java agent support SHALL be reported unavailable with an actionable diagnostic and nothing SHALL be injected. (Whether a detected JVM is then attached *automatically* is the consuming provider's policy — see `java-provider`.)
 
 #### Scenario: Missing package yields an actionable diagnostic
 - **GIVEN** no agent package installed, and neither the setting nor `PLATYNUI_JAVA_AGENT_JAR` given
@@ -14,6 +12,11 @@ Installing that package SHALL be the consent for in-JVM instrumentation: when it
 - **GIVEN** a standalone binary installed in a virtual environment that has the agent package, and no explicit configuration
 - **WHEN** the binary resolves the agent artifact
 - **THEN** it finds the artifact belonging to that environment, without embedding a Python interpreter
+
+## ADDED Requirements
+
+### Requirement: The interpreter the runtime runs in is named, never called into
+When the Python extension is imported, it SHALL name the interpreter it runs in for discovery, once, without reading package metadata or importing any package. A host whose executable is not a Python interpreter — a frozen application, or an application that embeds Python — SHALL NOT be named, and discovery then infers the environment as a standalone binary does. Discovery SHALL NOT call into the Python interpreter of the process that hosts the runtime.
 
 #### Scenario: A test run finds the artifact of the interpreter it runs in
 - **GIVEN** the agent package installed in the environment of the Python interpreter that imported the extension, `VIRTUAL_ENV` unset, and neither the setting nor `PLATYNUI_JAVA_AGENT_JAR` given
@@ -34,6 +37,19 @@ Installing that package SHALL be the consent for in-JVM instrumentation: when it
 - **THEN** no interpreter is named for discovery, because starting that program would start the application instead of asking an interpreter
 - **NOTE** Verified in subprocesses that set `sys.frozen`, or assign `sys.executable`, before the import.
 
+### Requirement: An explicit agent path is used as given
+After the explicit configuration setting, the `PLATYNUI_JAVA_AGENT_JAR` environment variable SHALL override discovery. A path that the setting or the variable names and that is not a file SHALL be reported as such and SHALL NOT be replaced by a discovered artifact.
+
+#### Scenario: An explicit path that is not a file is named, not replaced
+- **GIVEN** `providers.java.agent.jar`, or else `PLATYNUI_JAVA_AGENT_JAR`, naming a path that is not a file, and an installed agent package
+- **WHEN** the agent artifact is resolved
+- **THEN** the diagnostic names the setting or the variable, and the path
+- **AND** the installed package's artifact is not used in its place
+- **NOTE** Unit test of the resolution.
+
+### Requirement: An agent artifact that cannot be resolved names its own cause
+Every reason other than an absent package why the agent artifact cannot be resolved — an explicit path that is not a file, an installed package that is broken or of another version, an environment interpreter that cannot be run or gives no discovery answer — SHALL be reported with its own cause and remedy, carrying the package's or the interpreter's own message if it gave one, and SHALL NOT name installing the package as the remedy. The consuming provider sets its level (see `java-provider`).
+
 #### Scenario: A broken installation reports its own cause
 - **GIVEN** the agent package installed, but its entry point raises because the artifact is missing from the installation
 - **WHEN** the agent artifact is resolved
@@ -47,13 +63,6 @@ Installing that package SHALL be the consent for in-JVM instrumentation: when it
 - **THEN** the diagnostic names both versions and reinstalling the extra as the remedy
 - **AND** it does not name installing the package as if it were absent
 - **NOTE** Unit test of the resolution, and a stand-in package in a subprocess.
-
-#### Scenario: An explicit path that is not a file is named, not replaced
-- **GIVEN** `providers.java.agent.jar`, or else `PLATYNUI_JAVA_AGENT_JAR`, naming a path that is not a file, and an installed agent package
-- **WHEN** the agent artifact is resolved
-- **THEN** the diagnostic names the setting or the variable, and the path
-- **AND** the installed package's artifact is not used in its place
-- **NOTE** Unit test of the resolution.
 
 #### Scenario: An interpreter that cannot be asked is not a missing package
 - **GIVEN** an environment interpreter that exits with an error, or answers with something that is not a discovery answer

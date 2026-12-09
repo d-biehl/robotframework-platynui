@@ -37,22 +37,21 @@ The site SHALL organize its pages into these sections, in this order: Getting St
 - **THEN** it contains the landing page and, in Getting Started, "What is PlatynUI?" followed by "Installation"
 
 ### Requirement: Writing rules
-The rules for writing the site SHALL be documented in one developer document, `dev-docs/user-docs.md`. They SHALL cover:
+The site's writing rules SHALL be documented in one developer document, `dev-docs/user-docs.md`, which CONTRIBUTING.md and `docs/README.md` SHALL point to. They SHALL cover:
 
 - the audience: Robot Framework users, not PlatynUI developers;
 - English as the language;
-- the four page types: tutorial, guide, concept, reference;
+- the page types;
 - how examples are written and included;
 - platform- and toolkit-neutral wording;
 - no status or roadmap text;
 - one home per fact;
 - the keyword docstrings as the contract the site links to rather than copies.
 
-CONTRIBUTING.md and `docs/README.md` SHALL point to it.
-
 #### Scenario: A contributor finds the rules
 - **WHEN** a contributor opens CONTRIBUTING.md's documentation section or `docs/README.md`
 - **THEN** each links to `dev-docs/user-docs.md`, and that document states the rules listed above
+- **AND** it defines four page types: tutorial, guide, concept and reference
 
 ### Requirement: Robot Framework syntax highlighting
 Code blocks marked as Robot Framework SHALL be highlighted with RobotCode's TextMate grammar, vendored into the docs project together with its license notice. The language names `robotframework` and `robot` SHALL both select it.
@@ -124,7 +123,7 @@ CI SHALL build the site, including the link check, for every pull request and ev
 - **THEN** the site is built but not deployed
 
 ### Requirement: Keyword reference is generated, not written
-The Reference section SHALL hold the keyword reference of the PlatynUI libraries as pages generated from the libraries' docstrings, which are the contract for every keyword. The site SHALL NOT contain hand-written copies of keyword documentation. Guides and concept pages that need a keyword's exact behaviour SHALL name the keyword and, once the reference is generated, link to its entry. Generating the pages is out of scope here: it will use RobotCode's Markdown generator for Robot Framework library documentation, not Robot Framework's `libdoc` tool.
+The Reference section SHALL hold the keyword reference of the PlatynUI libraries as pages generated from the libraries' docstrings, which are the contract for every keyword. The site SHALL NOT contain hand-written copies of keyword documentation. Guides and concept pages that need a keyword's exact behaviour SHALL name the keyword and, once the reference is generated, link to its entry. Generating the pages is out of scope here.
 
 #### Scenario: No hand-written keyword reference
 - **WHEN** the site's pages are reviewed against the writing rules

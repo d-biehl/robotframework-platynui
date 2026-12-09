@@ -23,7 +23,7 @@ The `providers` bucket SHALL accept the reserved non-id keys `include` (allowlis
 - **THEN** only the Java provider is active — the explicit per-id flag wins over the list
 
 ### Requirement: Mis-selection is loud, and the decision is observable
-When `include` is present but matches no registered provider, construction SHALL fail with an error naming both the requested ids and the registered ones. Unknown entries appearing alongside at least one matching entry SHALL be ignored with a warning, so one configuration stays portable across operating systems. At construction the runtime SHALL log which providers are active and, for each suppressed provider, which rule suppressed it (explicit flag, absent from `include`, present in `exclude`, or not registered on this platform).
+When `include` is present but matches no registered provider, construction SHALL fail with an error naming both the requested ids and the registered ones. Unknown entries appearing alongside at least one matching entry SHALL be ignored with a warning. At construction the runtime SHALL log which providers are active and, for each suppressed provider, which rule suppressed it (explicit flag, absent from `include`, present in `exclude`, or not registered on this platform).
 
 #### Scenario: Allowlist matching nothing fails construction
 - **WHEN** a runtime is built with `providers.include = ["nonexistent"]`
