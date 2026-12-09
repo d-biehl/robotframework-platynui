@@ -7,9 +7,7 @@ Swing implements no UIA provider on Windows, so a Swing window is opaque to the 
 ## Requirements
 
 ### Requirement: Self-bootstrapping build via Gradle wrapper
-The Swing test app SHALL build via the checked-in Gradle wrapper (current Gradle) driven by a `just` recipe (`just build-test-app-swing`), requiring only a `java` (8+) on PATH: the wrapper client SHALL run on that JVM, the Gradle daemon JVM SHALL be auto-provisioned via committed daemon JVM criteria (`gradle/gradle-daemon-jvm.properties`), the build SHALL compile with an auto-provisioned JDK 21 toolchain (Foojay resolver) targeting Java 8 bytecode (`--release 8`), and the app SHALL depend on nothing beyond the JDK APIs (no external libraries). The sources SHALL remain outside the Cargo workspace (root `Cargo.toml` `exclude`).
-
-Because the build self-provisions every JVM it needs, the Windows acceptance lane SHALL treat it as a hard prerequisite: a failed fixture build fails the lane. The Swing suites themselves are selected by platform tag (`platform:windows`); their remaining runtime prerequisite checks (usable launcher, built classes) SHALL fail with an actionable message naming `just build-test-app-swing` — they SHALL NOT skip.
+The app SHALL build with the checked-in Gradle wrapper (current Gradle) via `just build-test-app-swing`, needing only a `java` 8+ on PATH: the wrapper client SHALL run on that JVM, the daemon JVM SHALL be auto-provisioned per the committed `gradle/gradle-daemon-jvm.properties`, and compilation SHALL use an auto-provisioned JDK 21 toolchain (Foojay resolver) at `--release 8`. The app SHALL use only JDK APIs, and its sources SHALL stay out of the Cargo workspace (root `Cargo.toml` `exclude`).
 
 #### Scenario: Clean build with only a PATH java
 - **WHEN** `just build-test-app-swing` runs on a machine with any `java` 8+ on PATH (and network access on first run)
@@ -18,6 +16,9 @@ Because the build self-provisions every JVM it needs, the Windows acceptance lan
 #### Scenario: Consumers launch the fixture with their own command line
 - **WHEN** a consumer (JAB live test, Robot suite, `just run-test-app-swing`) launches the fixture
 - **THEN** it builds its own `java` command line against the classes directory (`PLATYNUI_TEST_APP_SWING_CLASSES`, Gradle's output) with full control over JVM flags — in particular the per-launch AccessBridge enable/disable system property
+
+### Requirement: A missing Swing fixture fails the Windows lane, it does not skip
+Because the fixture build self-provisions every JVM it needs, the Windows acceptance lane SHALL treat it as a hard prerequisite: a failed fixture build fails the lane. The Swing suites themselves are selected by platform tag (`platform:windows`); their remaining runtime prerequisite checks (usable launcher, built classes) SHALL fail with an actionable message naming `just build-test-app-swing` — they SHALL NOT skip.
 
 #### Scenario: Unavailable build fails the lane loudly
 - **WHEN** the fixture cannot be built (e.g. no network on first run) and `just test-acceptance-windows` runs
@@ -58,12 +59,6 @@ The run recipe (`just run-test-app-swing`) SHALL launch the app with `-Djavax.ac
 ### Requirement: Test-app CLI conventions
 The app SHALL support the CLI surface of the existing fixture apps: `--title <text>` (window title, default "PlatynUI Swing TestApp"), `--auto-close <seconds>` (self-terminate for CI), `--dialogs <n>` and `--open-modal` (reserved stage-4 flags that are accepted and, until dialogs exist, act as no-ops so launcher scripts stay stable). Unknown arguments SHALL fail with a usage message.
 
-It SHALL additionally offer the launch modes that reproduce, on a plain JVM, the two conditions a Java Web Start target imposes — so that coverage of them costs no Web Start installation: one that builds the UI inside a **second AWT `AppContext`** while leaving a launcher's furniture in the first, and one that **asserts the fixture is running under a security policy** which trusts the application's own code base and nothing else. Both are opt-in, and the default launch SHALL remain exactly what it is: the acceptance lane must not be able to tell that these modes exist.
-
-A mode that cannot apply SHALL fail the launch rather than fall back to the default shape. This is not defensiveness — a fixture that quietly ran in a single `AppContext`, or quietly ran unsandboxed, would still satisfy every assertion that does not depend on the condition, which is the entirety of what these modes exist to provide. The sandboxed mode in particular SHALL verify its own permissions rather than trust the policy to have applied, because a policy whose `codeBase` matches nothing loads without any error and produces a harsher, different target in which the application itself is sandboxed too.
-
-The sandboxed mode is bound to a JVM that still has a security manager: JEP 486 disabled it permanently in JDK 24, where the launch flag makes the JVM refuse to start. Whoever launches that mode SHALL check this and say so, rather than let a toolchain bump present as a fixture that will not come up.
-
 #### Scenario: Custom title
 - **WHEN** the app is started with `--title "My Swing Window"`
 - **THEN** the top-level frame's title (and its accessible name) is "My Swing Window"
@@ -76,9 +71,17 @@ The sandboxed mode is bound to a JVM that still has a security manager: JEP 486 
 - **WHEN** the app is started with `--bogus`
 - **THEN** it prints a usage message naming the unknown argument and exits with a non-zero code
 
+### Requirement: Opt-in launch modes reproduce a Web Start target
+The app SHALL also offer launch modes reproducing on a plain JVM the two conditions of a Java Web Start target, so covering them needs no Web Start installation: one builds the UI in a **second AWT `AppContext`**, leaving a launcher's furniture in the first; one **asserts the fixture runs under a security policy** that trusts only the application's own code base. Both are opt-in, and the default launch SHALL stay exactly as it is: the acceptance lane must not be able to tell these modes exist.
+
 #### Scenario: The application runs in a toolkit world of its own
 - **WHEN** the app is started in its second-`AppContext` mode
 - **THEN** the JVM has two AWT `AppContext`s: the application's window lives in one, and a never-shown launcher window in the other — so an observer whose threads are in neither finds the application only by looking across all of them
+
+### Requirement: A launch mode that cannot apply fails loudly
+A mode that cannot apply SHALL fail the launch rather than fall back to the default shape. This is not defensiveness — a fixture that quietly ran in a single `AppContext`, or quietly ran unsandboxed, would still satisfy every assertion that does not depend on the condition, which is the entirety of what these modes exist to provide. The sandboxed mode in particular SHALL verify its own permissions rather than trust the policy to have applied, because a policy whose `codeBase` matches nothing loads without any error and produces a harsher, different target in which the application itself is sandboxed too.
+
+The sandboxed mode is bound to a JVM that still has a security manager: JEP 486 disabled it permanently in JDK 24, where the launch flag makes the JVM refuse to start. Whoever launches that mode SHALL check this and say so, rather than let a toolchain bump present as a fixture that will not come up.
 
 #### Scenario: A launch mode that cannot apply fails the launch
 - **WHEN** the second-`AppContext` mode is asked of a JVM that denies the internal it needs, or the sandboxed mode is launched with a policy that does not actually grant the fixture its permissions
@@ -125,19 +128,25 @@ The Java sources SHALL contain no Windows-specific code or dependencies; only th
 - **THEN** it starts and renders the same control set (accessibility exposure via ATK is out of scope until the Linux lane exists)
 
 ### Requirement: Name-source coverage
-The app SHALL contain a titled panel with the accessible name `names-panel` that carries the fixture's coverage of where a name comes from. It holds:
-
-- a push button with the accessible name `names-button`, the component name `namesButton` (set through `setName`), the accessible description `A button with a developer name`, and a visible label that differs from all three;
-- a read-only table with the accessible name `names-table`, one row and two columns:
-  - `amount` holds the `Double` `1234.5` and displays it as `1,234.50`;
-  - `active` holds the `Boolean` `true` and displays it as a check box without text.
-
-The displayed text SHALL NOT depend on the JVM's default locale. Every other accessible name the fixture designates SHALL be as its own requirement specifies, and `main-table` SHALL have 100 rows and 6 columns, with row 2 selected.
+The app SHALL contain a titled panel with the accessible name `names-panel` covering where a name comes from. It holds a push button with the accessible name `names-button`, the component name `namesButton` (set through `setName`), the accessible description `A button with a developer name`, and a visible label differing from all three. Every other accessible name the fixture designates SHALL be as its own requirement specifies, and `main-table` SHALL have 100 rows and 6 columns, row 2 selected.
 
 #### Scenario: The named button carries two different names
 - **WHEN** the fixture's tree is read through the Java agent
 - **THEN** the button reports the accessible name `names-button`, the component name `namesButton` and the accessible description `A button with a developer name`
 - *(Real provider only; the Java agent on Windows.)*
+
+#### Scenario: The other names and the main table are as specified
+- **WHEN** the fixture with the new panel is read through the Java Access Bridge
+- **THEN** every other accessible name the fixture designates is present, and `main-table` has 100 rows and 6 columns with row 2 selected
+- *(Real provider only; the JAB suites cover it.)*
+
+### Requirement: The name-source table displays text that differs from its model values
+`names-panel` SHALL also hold a read-only table with the accessible name `names-table`, one row and two columns:
+
+- `amount` holds the `Double` `1234.5` and displays it as `1,234.50`;
+- `active` holds the `Boolean` `true` and displays it as a check box without text.
+
+The panel's displayed text SHALL NOT depend on the JVM's default locale.
 
 #### Scenario: The table's displayed text differs from its model values
 - **WHEN** the cells of `names-table` are read through the Java agent
@@ -150,8 +159,3 @@ The displayed text SHALL NOT depend on the JVM's default locale. Every other acc
 - **WHEN** the `amount` cell of `names-table` is read through the Java agent
 - **THEN** it displays `1,234.50`, not `1.234,50`
 - *(Real provider only.)*
-
-#### Scenario: The other names and the main table are as specified
-- **WHEN** the fixture with the new panel is read through the Java Access Bridge
-- **THEN** every other accessible name the fixture designates is present, and `main-table` has 100 rows and 6 columns with row 2 selected
-- *(Real provider only; the JAB suites cover it.)*

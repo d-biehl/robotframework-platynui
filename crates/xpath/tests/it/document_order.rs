@@ -1,5 +1,6 @@
 //! A path returns its nodes in document order, each once (spec `xpath-evaluation`, "A path returns
-//! its nodes in document order without duplicates"). Every row runs on the keyed `SimpleNode` and on
+//! its nodes in document order without duplicates" and "A result with nodes of different trees has
+//! a stable order"). Every row runs on the keyed `SimpleNode` and on
 //! the keyless view of the same tree; the atomic scenario lives in `evaluator_path_filter_expr.rs`.
 
 use std::sync::Arc;

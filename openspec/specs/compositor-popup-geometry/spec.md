@@ -8,17 +8,21 @@ A Wayland client cannot know its own global position, so toolkit-reported screen
 
 ### Requirement: The compositor exposes global geometry for transient popup surfaces
 
-The PlatynUI Wayland compositor SHALL expose the currently mapped xdg_popup surfaces over its control socket, each with its **global** (compositor-space, logical) placed rectangle, the global origin and size of its surface, and the parent toplevel's window id and process id. The placed rectangle SHALL reflect the popup's actual placed position (root toplevel location plus the popup chain's relative offsets). The surface SHALL be the popup's whole buffer, which includes a shadow the client draws around the placed rectangle. The listing SHALL cover every cascade level of nested popups. Dismissed or unmapped popups SHALL NOT be reported.
+The PlatynUI Wayland compositor SHALL expose the currently mapped xdg_popup surfaces over its control socket, each with its **global** (compositor-space, logical) placed rectangle, the global origin and size of its surface, and the parent toplevel's window id and process id. The placed rectangle SHALL reflect the popup's actual placed position (root toplevel location plus the popup chain's relative offsets). Dismissed or unmapped popups SHALL NOT be reported.
 
 #### Scenario: An open context menu is listed with its real position
 
 - **WHEN** an application under the compositor has an open context menu (an xdg_popup)
 - **THEN** the popup listing SHALL contain one entry whose rectangle matches where the menu is actually drawn on screen, carrying the parent window's id and pid
 
-#### Scenario: Nested cascade levels are all listed
+#### Scenario: No open popups yields an empty listing
 
-- **WHEN** a context menu with an open submenu (and an open sub-submenu) is showing
-- **THEN** the popup listing SHALL contain one entry per open cascade level, each with its own global rectangle
+- **WHEN** no xdg_popup is mapped
+- **THEN** the popup listing SHALL be empty and the command SHALL still succeed
+
+### Requirement: A listed popup's surface is its whole buffer
+
+A listed popup's surface SHALL be the popup's whole buffer, which includes a shadow the client draws around the placed rectangle.
 
 #### Scenario: A popup with a client-side shadow lists its surface around its placed rectangle
 
@@ -32,14 +36,18 @@ The PlatynUI Wayland compositor SHALL expose the currently mapped xdg_popup surf
 - **WHEN** a popup whose client sets no window geometry inset, such as a Qt context menu, is listed
 - **THEN** its surface SHALL coincide with its placed rectangle
 
-#### Scenario: No open popups yields an empty listing
+### Requirement: The popup listing covers every cascade level
 
-- **WHEN** no xdg_popup is mapped
-- **THEN** the popup listing SHALL be empty and the command SHALL still succeed
+The compositor's popup listing SHALL cover every cascade level of nested popups.
+
+#### Scenario: Nested cascade levels are all listed
+
+- **WHEN** a context menu with an open submenu (and an open sub-submenu) is showing
+- **THEN** the popup listing SHALL contain one entry per open cascade level, each with its own global rectangle
 
 ### Requirement: Popup geometry reaches the AT-SPI provider through the platform window manager
 
-The platform `WindowManager` abstraction SHALL offer a popup-geometry query: for a given process, each popup's global visible rectangle and surface rectangle, most recently opened or topmost first, with a conservative default. The PlatynUI-compositor backend SHALL implement it through the control socket, the visible rectangle being the placed one. The X11 backend SHALL implement it from the X server's popup windows, as `x11-window-management` specifies. The AT-SPI provider SHALL use this query for every popup node, grafted under its application or reporting the popup layer, matching provider popups to listed popups by process and surface size, so that the popup gets its visible rectangle as bounds and every item inside it gets physically correct global bounds. Backends that do not implement the query (Windows, mock) SHALL be unaffected, and the provider SHALL keep its existing extents path there and for a popup that matches nothing.
+The AT-SPI provider SHALL use the window manager's popup-geometry query for every popup node, grafted under its application or reporting the popup layer, matching it to a listed popup by process and surface size, so that the popup gets its visible rectangle as bounds and every item inside it gets physically correct global bounds. Backends that do not implement the query (Windows, mock) SHALL be unaffected, and the provider SHALL keep its extents path there and for a popup that matches nothing.
 
 #### Scenario: Clicking into an open menu lands on the intended item under the compositor
 
@@ -51,6 +59,10 @@ The platform `WindowManager` abstraction SHALL offer a popup-geometry query: for
 - **WHEN** the Qt context-menu suite runs on the X11 lane
 - **THEN** a Qt popup's bounds SHALL equal the toolkit's screen extents, whether they come from its popup window or, for a window without `_NET_WM_PID`, from the toolkit
 - **AND** the suite SHALL pass
+
+### Requirement: The platform window manager offers a popup-geometry query
+
+The platform `WindowManager` abstraction SHALL offer a popup-geometry query: for a given process, each popup's global visible rectangle and surface rectangle, most recently opened or topmost first, with a conservative default. The PlatynUI-compositor backend SHALL implement it through the control socket, the visible rectangle being the placed one. The X11 backend SHALL implement it from the X server's popup windows, as `x11-window-management` specifies.
 
 #### Scenario: GTK 4 popovers place their items on the X11 lane
 

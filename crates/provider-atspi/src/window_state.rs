@@ -102,7 +102,8 @@ mod tests {
     use platynui_core::platform::{WindowGeometry, WindowVisualState};
     use platynui_core::types::{Point, Size};
 
-    // Spec: *An AT-SPI window-state read that falls back to False is traceable*.
+    // Spec: *An AT-SPI window-state read that falls back to False is traceable* and
+    // *A window manager without window management adds no window-state record*.
 
     /// What the stub answers.
     #[derive(Clone, Copy)]

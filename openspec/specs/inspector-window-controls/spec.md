@@ -44,7 +44,7 @@ On Wayland sessions the Inspector's menu bar SHALL show two right-aligned window
 
 ### Requirement: Empty menu-bar space moves the window
 
-On Wayland sessions, pressing the primary pointer button on menu-bar space not occupied by a menu entry or window button and dragging SHALL start a compositor-driven interactive window move. Double-clicking the same empty space SHALL toggle the maximized state. Menu entries and window buttons SHALL keep hit-test priority — their clicks SHALL NOT be consumed by the move grip — and a plain click on empty space SHALL have no effect. The move grip SHALL NOT add an addressable element to the accessibility tree.
+On Wayland sessions, pressing the primary pointer button on menu-bar space not occupied by a menu entry or window button and dragging SHALL start a compositor-driven interactive window move; double-clicking that space SHALL toggle the maximized state. Menu entries and window buttons SHALL keep hit-test priority — the move grip SHALL NOT consume their clicks — and a plain click on empty space SHALL have no effect. The move grip SHALL NOT add an addressable element to the accessibility tree.
 
 #### Scenario: Dragging empty menu-bar space moves the window
 

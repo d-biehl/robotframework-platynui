@@ -21,7 +21,7 @@ The runtime SHALL answer each query from a snapshot of the UI that does not chan
 
 ### Requirement: The next query may reuse the snapshot
 
-A snapshot that the caller retains SHALL be reused by the next query from the same context node, which may search deeper in it. Before the next query, the runtime SHALL check each cached node it touches for validity, including the ancestors that a query from a held element reached: a list of children that holds a node that is no longer valid SHALL be read again, and a snapshot whose root is no longer valid SHALL be replaced. A node that was added under a parent whose cached children are all still valid SHALL NOT be seen until the caller discards the snapshot. After the caller has discarded it, the next query SHALL read the current UI.
+A snapshot that the caller retains SHALL be reused by the next query from the same context node, which may search deeper in it. A node that was added under a parent whose cached children are all still valid SHALL NOT be seen until the caller discards the snapshot. After the caller has discarded it, the next query SHALL read the current UI.
 
 #### Scenario: Repeating a query on a retained snapshot reads nothing new
 
@@ -29,6 +29,17 @@ A snapshot that the caller retains SHALL be reused by the next query from the sa
 - **WHEN** the same query runs again
 - **THEN** it SHALL return the same result without asking the provider for any children
 - **NOTE:** Exercised at the runtime unit level with the counting fake provider.
+
+#### Scenario: An added node appears only after the snapshot was discarded
+
+- **GIVEN** a retained snapshot, and a node added in the UI under a parent whose cached children are all still valid
+- **WHEN** the next query runs, and then another query runs after the caller discarded the snapshot
+- **THEN** the first query SHALL NOT see the added node, and the second SHALL see it
+- **NOTE:** Exercised at the runtime unit level. On Windows it was also observed against a real application: the first window of a newly started process appeared only after `Runtime.clear_cache()`.
+
+### Requirement: A retained snapshot is revalidated before the next query
+
+Before the next query on a retained snapshot, the runtime SHALL check each cached node it touches for validity, including the ancestors that a query from a held element reached: a list of children that holds a node that is no longer valid SHALL be read again, and a snapshot whose root is no longer valid SHALL be replaced.
 
 #### Scenario: A node that is no longer valid is not returned
 
@@ -43,16 +54,9 @@ A snapshot that the caller retains SHALL be reused by the next query from the sa
 - **THEN** the result SHALL contain only the sibling that is still valid
 - **NOTE:** Exercised at the runtime unit level.
 
-#### Scenario: An added node appears only after the snapshot was discarded
-
-- **GIVEN** a retained snapshot, and a node added in the UI under a parent whose cached children are all still valid
-- **WHEN** the next query runs, and then another query runs after the caller discarded the snapshot
-- **THEN** the first query SHALL NOT see the added node, and the second SHALL see it
-- **NOTE:** Exercised at the runtime unit level. On Windows it was also observed against a real application: the first window of a newly started process appeared only after `Runtime.clear_cache()`.
-
 ### Requirement: A snapshot that ends is released
 
-When a snapshot ends, the runtime SHALL release it, together with every provider node that only the snapshot holds. A snapshot ends when the caller discards it, when a query from another context node replaces it, when a query without a retained snapshot has returned and its results are dropped, when a stream of results is dropped before it is exhausted, when a query fails, and when the runtime shuts down. A retained snapshot SHALL NOT grow when revalidation reads a list of children again. Releasing a deep snapshot SHALL NOT overflow the stack. A provider that panics during a query SHALL make that query fail with the panic; releasing the snapshot afterwards SHALL NOT abort the process.
+When a snapshot ends, the runtime SHALL release it, together with every provider node that only the snapshot holds. A snapshot ends when the caller discards it, when a query from another context node replaces it, when a query without a retained snapshot has returned and its results are dropped, when a stream of results is dropped before it is exhausted, when a query fails, and when the runtime shuts down. Releasing a deep snapshot SHALL NOT overflow the stack.
 
 #### Scenario: A discarded snapshot is released
 
@@ -85,25 +89,12 @@ When a snapshot ends, the runtime SHALL release it, together with every provider
 - **WHEN** it returns its error
 - **THEN** the number of live provider nodes SHALL return to what it was before the query
 
-#### Scenario: Revalidation does not grow a retained snapshot
-
-- **GIVEN** a retained snapshot whose containers turn invalid before each of three queries
-- **WHEN** the three queries run
-- **THEN** each SHALL return the correct result, the number of live provider nodes SHALL NOT grow from one query to the next, and discarding the snapshot SHALL return it to what it was before the first query
-
 #### Scenario: A deep snapshot is released without overflowing the stack
 
 - **GIVEN** a snapshot of a chain 10,000 levels deep whose nodes keep their parents, built on a thread with a large stack
 - **WHEN** the snapshot is discarded on a thread with a 256 KiB stack
 - **THEN** it SHALL be released without a stack overflow, in debug and in release builds
 - **NOTE:** Exercised at the runtime unit level. Release must not recurse per level, neither through the snapshot nor through the providers' chains of parents.
-
-#### Scenario: A provider that panics does not abort the process
-
-- **GIVEN** a retained snapshot, and a provider whose validity check, or whose list of children while it is read, panics during the next query
-- **WHEN** the query runs, and the snapshot is discarded afterwards
-- **THEN** the query SHALL fail with the panic, which a caller can catch, and discarding the snapshot SHALL NOT abort the process
-- **NOTE:** Exercised at the runtime unit level with `catch_unwind`. A list that panics while it is read poisons the snapshot's lock of that list, so the case also shows that the snapshot still answers the next query.
 
 #### Scenario: Shutting down releases the snapshot while the providers still run
 
@@ -118,9 +109,30 @@ When a snapshot ends, the runtime SHALL release it, together with every provider
 - **THEN** the process's private memory SHALL NOT grow in proportion to the number of runs
 - **NOTE:** Verifiable only against a real provider, as a manual measurement on Windows, recorded in the tasks of the archived change `2026-09-28-xdm-snapshot-release`.
 
+### Requirement: A retained snapshot does not grow through revalidation
+
+A retained snapshot SHALL NOT grow when revalidation reads a list of children again.
+
+#### Scenario: Revalidation does not grow a retained snapshot
+
+- **GIVEN** a retained snapshot whose containers turn invalid before each of three queries
+- **WHEN** the three queries run
+- **THEN** each SHALL return the correct result, the number of live provider nodes SHALL NOT grow from one query to the next, and discarding the snapshot SHALL return it to what it was before the first query
+
+### Requirement: A provider that panics fails the query without aborting the process
+
+A provider that panics during a query SHALL make that query fail with the panic; releasing the snapshot afterwards SHALL NOT abort the process.
+
+#### Scenario: A provider that panics does not abort the process
+
+- **GIVEN** a retained snapshot, and a provider whose validity check, or whose list of children while it is read, panics during the next query
+- **WHEN** the query runs, and the snapshot is discarded afterwards
+- **THEN** the query SHALL fail with the panic, which a caller can catch, and discarding the snapshot SHALL NOT abort the process
+- **NOTE:** Exercised at the runtime unit level with `catch_unwind`. A list that panics while it is read poisons the snapshot's lock of that list, so the case also shows that the snapshot still answers the next query.
+
 ### Requirement: A node that is handed out keeps its ancestors while it is held
 
-A node that the runtime hands out — as a query result with or without a retained snapshot, as a child of a held node, or as a hit-test result — SHALL keep its chain of ancestors reachable for as long as the node is held, after its snapshot has been released. It SHALL keep only that chain, not the rest of its snapshot. Once the node is dropped, its ancestors SHALL be released too, unless something else holds them. The runtime's desktop node is the end of every chain and lives as long as its runtime.
+A node that the runtime hands out — as a query result with or without a retained snapshot, as a child of a held node, or as a hit-test result — SHALL keep its chain of ancestors reachable as long as the node is held, after its snapshot has been released. It SHALL keep only that chain, not the rest of its snapshot. Once the node is dropped, its ancestors SHALL be released too, unless something else holds them. The runtime's desktop node is the end of every chain and lives as long as its runtime.
 
 #### Scenario: A result keeps its ancestors after its snapshot was discarded
 

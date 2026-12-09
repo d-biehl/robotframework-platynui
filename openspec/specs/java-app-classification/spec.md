@@ -5,7 +5,7 @@
 The `java-app-classification` capability provides provider-independent detection of JVM-backed top-level windows: is the window backed by a JVM, which UI toolkit renders it (Swing/AWT, SWT, JavaFX), and is it reachable through the platform's native accessibility stack at all. The classification is a platform-bundle capability (`platynui_core::platform::java`, Windows backend in `platform-windows`), surfaced as observable facts (`native:IsJvm`, `native:JvmToolkit`, `native:JvmAccessibilityReachable` attributes) and an actionable "JVM window absent from native accessibility" diagnostic — so the Inspector, selectors, and logs can distinguish an accessible Java app from one whose accessibility is not enabled. Detection only: no window-ownership change, no injection, no target-side mutation. The cross-platform signal table lives in `dev-docs/java-toolkits.md`.
 ## Requirements
 ### Requirement: Provider-independent JVM window classification
-The system SHALL provide a platform-bundle capability that classifies a top-level window as JVM-backed or not, using a signal independent of any accessibility bridge (on Windows: the `jvm.dll` module loaded in the owning process). When the platform allows, it SHALL also report the UI toolkit (Swing/AWT, SWT, JavaFX) and whether the window is reachable through the native accessibility stack. Where a platform backend is absent or a signal is unavailable, the corresponding field SHALL be reported as unknown rather than guessed, and callers SHALL degrade gracefully.
+A platform-bundle capability SHALL classify a top-level window as JVM-backed or not, by a signal independent of any accessibility bridge (on Windows: `jvm.dll` loaded in the owning process). When the platform allows, it SHALL also report the UI toolkit (Swing/AWT, SWT, JavaFX) and whether the window is reachable through native accessibility. Where a platform backend is absent or a signal is unavailable, that field SHALL be reported as unknown, not guessed, and callers SHALL degrade gracefully.
 
 #### Scenario: A Swing window is classified as a JVM app
 - **WHEN** the classifier inspects the fixture's Swing top-level window on Windows
@@ -27,11 +27,14 @@ The classification SHALL be surfaced as `native:*` attributes on the node the ow
 - **THEN** the classification facts report a JVM Swing app that is not reachable through native accessibility, visible as native attributes (not only a log line)
 
 ### Requirement: Cross-platform enablement diagnostic
-The Windows-only `SunAwt`-suspect warning SHALL be generalized into a single "JVM window absent from native accessibility" diagnostic, emitted at most once per window, naming the actionable enablement path for the detected toolkit/platform (and, once available, the agent provider). The JAB provider SHALL emit this shared diagnostic instead of its own. When the Access Bridge client DLL itself is missing, the Java provider SHALL instead warn once per process for all such windows, naming `providers.java.jab.dll_path`, `PLATYNUI_JAB_DLL` and a 64-bit JDK; the launch flag / `jabswitch` hint stays for a bridge that is installed but not enabled. A window that the in-JVM agent serves is not absent and SHALL NOT be reported.
+The Windows-only `SunAwt`-suspect warning SHALL be generalized into a single "JVM window absent from native accessibility" diagnostic, emitted at most once per window, naming the actionable enablement path for the detected toolkit/platform (and, once available, the agent provider). The JAB provider SHALL emit this shared diagnostic instead of its own. A window that the in-JVM agent serves is not absent and SHALL NOT be reported.
 
 #### Scenario: Bridge-less Swing window yields the actionable diagnostic once
 - **WHEN** a JVM-backed Swing window is detected on Windows but is not reachable through native accessibility
 - **THEN** the shared diagnostic fires once for that window, naming how to enable accessibility (the launch flag / `jabswitch`), and does not repeat on subsequent enumeration passes
+
+### Requirement: A missing Access Bridge DLL is warned about once per process
+When the Access Bridge client DLL itself is missing, the Java provider SHALL, instead of the per-window diagnostic, warn once per process for all JVM windows absent from native accessibility, naming `providers.java.jab.dll_path`, `PLATYNUI_JAB_DLL` and a 64-bit JDK; the launch flag / `jabswitch` hint stays for a bridge that is installed but not enabled. A window that the in-JVM agent serves is not absent and SHALL NOT be reported here either.
 
 #### Scenario: A missing Access Bridge DLL is reported once per process
 - **GIVEN** Windows without a discoverable Access Bridge client DLL

@@ -634,6 +634,8 @@ mod tests {
     }
 
     // --- substitution: *A substituted window geometry is visible in the log* ---
+    // With *The substitution warning does not flood the log* and *Nodes whose
+    // geometry does not come from the window manager are unaffected*.
 
     #[test]
     fn a_top_level_the_window_manager_cannot_find_keeps_the_toolkit_geometry_and_says_so() {
@@ -788,7 +790,7 @@ mod tests {
         assert!(warnings(&log).is_empty(), "{log}");
     }
 
-    // --- *A popup is placed where the platform shows it*: under its application ---
+    // --- *A popup directly under its application is not a top-level window* ---
 
     /// A node directly under its application as the provider classifies it: a
     /// popup when it matches a listed popup of its process, a top-level window

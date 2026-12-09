@@ -14,13 +14,13 @@ text patterns follow: attribute-only synthesis on the Python side, a canonical
 
 ### Requirement: TextContent exposes an element's text as a read-only Text attribute
 
-The UI model SHALL surface the current textual content of a text-bearing element as a read-only `control:Text` string attribute. The content SHALL be sourced only from the element's accessibility text interface:
+The UI model SHALL surface a text-bearing element's current text as a read-only `control:Text` string attribute, sourced only from its accessibility text interface:
 
 - the AT-SPI `Text` interface (`GetText(0,-1)`);
-- on Windows, the UIA `TextPattern` document text, falling back to the `ValuePattern` value when there is no TextPattern;
-- through the Java agent, the element's Swing text: a text component's document text, and otherwise the `AccessibleText` Swing provides, plain or extended. For a table cell, a column header or a list entry this is the `AccessibleText` Swing provides for that item. Swing's labels and buttons, and the renderers built on them, provide one only for HTML text, so a plain-text label, button, cell, header or list entry has no text interface.
+- on Windows, the UIA `TextPattern` document text, or the `ValuePattern` value when there is no TextPattern;
+- through the Java agent, its Swing text.
 
-It SHALL NOT fall back to the element's accessible name/label. An element that exposes no text interface SHALL NOT expose `control:Text`.
+It SHALL NOT fall back to the element's accessible name/label; an element without a text interface SHALL NOT expose `control:Text`.
 
 #### Scenario: A text-bearing element exposes its content
 
@@ -45,6 +45,10 @@ It SHALL NOT fall back to the element's accessible name/label. An element that e
 - **WHEN** a plain label or button carries text only in its accessible name and implements no text interface
 - **THEN** `control:Text` SHALL be absent and the label text SHALL remain available via `control:Name`
 - *(Verifiable only against a real provider.)*
+
+### Requirement: Through the Java agent, Text is the element's Swing text
+
+Through the Java agent, `control:Text` SHALL be the element's Swing text: a text component's document text, and otherwise the `AccessibleText` Swing provides, plain or extended. For a table cell, a column header or a list entry this is the `AccessibleText` Swing provides for that item. Swing's labels and buttons, and the renderers built on them, provide one only for HTML text, so a plain-text label, button, cell, header or list entry has no text interface.
 
 #### Scenario: A plain Swing label has no Text and does not borrow its name
 

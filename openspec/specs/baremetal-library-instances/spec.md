@@ -16,7 +16,7 @@ the lookup later failed.
 ## Requirements
 ### Requirement: Scoped library state is private to each library instance
 
-State that `Set Root` and `Set Query Settings` store in Robot Framework variables SHALL be private to the library import that set it. The library SHALL derive the variable name from the name the calling instance is registered under in the current Robot Framework namespace: the default (unaliased) import SHALL keep the documented names `${PLATYNUI_ROOT_DESCRIPTOR}` and `${PLATYNUI_QUERY_SETTINGS}`; any other registered name SHALL yield those names with a `_<NAME>` suffix, where `<NAME>` is the registered name uppercased with every character outside `[A-Z0-9_]` replaced by `_`. When there is no execution context to resolve a name from, the unsuffixed names SHALL be used.
+State that `Set Root` and `Set Query Settings` store in Robot Framework variables SHALL be private to the library import that set it. The library SHALL derive the variable name from the name the calling instance is registered under in the current Robot Framework namespace.
 
 #### Scenario: A root set by one import does not reach another
 
@@ -27,6 +27,10 @@ State that `Set Root` and `Set Query Settings` store in Robot Framework variable
 
 - **WHEN** one aliased import runs `Set Query Settings {'timeout': 60} scope=SUITE`
 - **THEN** the effective timeout of the other import SHALL remain its own import-time default
+
+### Requirement: The variable names follow the name an import is registered under
+
+The default (unaliased) import SHALL keep the documented names `${PLATYNUI_ROOT_DESCRIPTOR}` and `${PLATYNUI_QUERY_SETTINGS}`; any other registered name SHALL yield those names with a `_<NAME>` suffix, where `<NAME>` is the registered name uppercased with every character outside `[A-Z0-9_]` replaced by `_`. When there is no execution context to resolve a name from, the unsuffixed names SHALL be used.
 
 #### Scenario: The default import keeps the documented variable name
 
@@ -40,7 +44,7 @@ State that `Set Root` and `Set Query Settings` store in Robot Framework variable
 
 ### Requirement: The scope names are Robot Framework's own
 
-`Set Root` and `Set Query Settings` SHALL accept the scope names Robot Framework's `VAR` syntax accepts, with the same meanings, and SHALL store the value through the corresponding `VariableScopes` setter: `LOCAL`, `TEST` (with `TASK` as its alias), `SUITE` (this suite only), `SUITES` (the suite and the suites below it) and `GLOBAL`. `SUITE` SHALL NOT reach the suites below it, matching Robot Framework's own suite variables; `SUITES` is the explicit opt-in that does, so that a directory's `__init__.robot` can pin the context once for every suite it contains.
+`Set Root` and `Set Query Settings` SHALL accept the scope names Robot Framework's `VAR` syntax accepts, with the same meanings, and SHALL store the value through the corresponding `VariableScopes` setter: `LOCAL`, `TEST` (alias `TASK`), `SUITE`, `SUITES` and `GLOBAL`. `SUITE` SHALL NOT reach the suites below it, matching Robot Framework's own suite variables; `SUITES` is the explicit opt-in that does, so a directory's `__init__.robot` can pin the context once for every suite it contains.
 
 #### Scenario: A suite-scoped root stops at its suite
 

@@ -8,9 +8,9 @@ The `item` XPath namespace is defined as data items belonging to a collection co
 
 ### Requirement: Menu-entry roles are classified in the control namespace
 
-Menu-entry roles SHALL be exposed in the default `control` XPath namespace, not the `item` namespace. This applies to `MenuItem` and its variants that a provider surfaces as menu entries: on AT-SPI these are the roles `MenuItem`, `CheckMenuItem`, `RadioMenuItem` (all emitted under the role name `MenuItem`), and `TearoffMenuItem` (emitted as `TearoffMenuItem`). A menu entry is an invokable control that may own a submenu; it is not a data item belonging to a collection container, so it MUST NOT live in the `item` namespace.
+Menu-entry roles SHALL be in the default `control` XPath namespace and MUST NOT be in the `item` namespace: a menu entry is an invokable control, not a collection's data item. This applies to `MenuItem` and its variants surfaced as menu entries: on AT-SPI the roles `MenuItem`, `CheckMenuItem`, `RadioMenuItem` (all emitted as `MenuItem`), and `TearoffMenuItem` (emitted as `TearoffMenuItem`).
 
-The menu container roles — `Menu`, `MenuBar`, `PopupMenu` — SHALL remain in the `control` namespace (unchanged).
+The menu container roles `Menu`, `MenuBar` and `PopupMenu` SHALL remain in the `control` namespace.
 
 #### Scenario: A menu item resolves in the control namespace
 
@@ -43,13 +43,15 @@ The namespace of a menu entry SHALL NOT depend on which platform accessibility t
 
 Roles that genuinely represent data items of a collection container — including `ListItem`, `TreeItem`, `TableCell`, `TableRow`, `TabItem`, and the column/row header roles — SHALL be in the `item` namespace on every provider.
 
-The Windows UIA provider SHALL decide the namespace from the control type, whatever UI Automation reports as `IsControlElement` or `IsContentElement`: the control types `ListItem`, `TreeItem`, `TabItem`, `DataItem` and `HeaderItem` SHALL be in the `item` namespace, every other control type in the `control` namespace. An element that UI Automation reports as a `Tree` and that supports the `SelectionItem` pattern — a node of a WinForms tree on .NET Framework — SHALL be exposed as `item:TreeItem`; a `Tree` without that pattern stays `Tree` in the `control` namespace.
-
 #### Scenario: List and tree items are unaffected
 
 - **WHEN** a list row or tree node is queried
 - **THEN** it SHALL still be matched by `//item:ListItem` / `//item:TreeItem` respectively
 - *(Verifiable against a real provider — AT-SPI.)*
+
+### Requirement: Windows UIA decides the item namespace from the control type
+
+The Windows UIA provider SHALL decide the namespace from the control type, whatever UI Automation reports as `IsControlElement` or `IsContentElement`: the control types `ListItem`, `TreeItem`, `TabItem`, `DataItem` and `HeaderItem` SHALL be in the `item` namespace, every other control type in the `control` namespace.
 
 #### Scenario: Tab headers are items on Windows
 
@@ -65,6 +67,10 @@ The Windows UIA provider SHALL decide the namespace from the control type, whate
 - **THEN** the column headers of `listMain` SHALL be matched by `item:HeaderItem` and its rows by `item:ListItem`
 - **AND** the cells of `gridMain` SHALL be matched by `item:DataItem`, and `DataItem` without a prefix SHALL match none of them
 - *(Verifiable only against the Windows UIA provider.)*
+
+### Requirement: A UIA Tree element with the SelectionItem pattern is a tree item
+
+An element that UI Automation reports as a `Tree` and that supports the `SelectionItem` pattern — a node of a WinForms tree on .NET Framework — SHALL be exposed as `item:TreeItem`; a `Tree` without that pattern stays `Tree` in the `control` namespace.
 
 #### Scenario: A WinForms tree node is a tree item
 

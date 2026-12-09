@@ -19,12 +19,21 @@ valid — otherwise every keyword would re-search the root before searching its 
 ## Requirements
 ### Requirement: A selector resolves against the library that is running
 
-A selector reference SHALL carry only selector data — the query and the root chain captured when it was created as a root binding. The library instance, the effective root, the query settings and any per-call overrides SHALL be supplied by the keyword call that resolves it. A selector reference handed to another library instance — through a variable or an argument — SHALL therefore be evaluated on the resolving instance's runtime, against the resolving instance's root and settings. Every keyword, `Query` included, SHALL look the root up only for a selector or expression that is relative: one that reads its context outside a predicate and outside the later steps of a path, a function's argument included.
+A selector reference SHALL carry only selector data — the query and the root chain captured when it was created as a root binding. The library instance, the effective root, the query settings and any per-call overrides SHALL be supplied by the keyword call that resolves it. A selector reference handed to another library instance — through a variable or an argument — SHALL therefore be evaluated on the resolving instance's runtime, against the resolving instance's root and settings.
 
 #### Scenario: A selector handed to another import evaluates there
 
 - **WHEN** a selector reference obtained from one aliased import is passed as an argument to a keyword of another aliased import
 - **THEN** the evaluation SHALL run on the second import's runtime, and the first import's runtime SHALL not be called
+
+#### Scenario: Per-call overrides do not outlive their call
+
+- **WHEN** a keyword resolves a selector with `query_overrides` and a later keyword resolves the same selector string without overrides
+- **THEN** the second resolution SHALL use the scoped/default settings, and no state from the first call SHALL remain reachable from the selector reference
+
+### Requirement: Only a relative selector looks the root up
+
+Every keyword, `Query` included, SHALL look the root up only for a selector or expression that is relative: one that reads its context outside a predicate and outside the later steps of a path, a function's argument included.
 
 #### Scenario: An absolute selector does not resolve the root
 
@@ -35,11 +44,6 @@ A selector reference SHALL carry only selector data — the query and the root c
 
 - **WHEN** a keyword resolves a relative selector while the current root no longer matches anything
 - **THEN** the failure SHALL name the root's selector, not the target's
-
-#### Scenario: Per-call overrides do not outlive their call
-
-- **WHEN** a keyword resolves a selector with `query_overrides` and a later keyword resolves the same selector string without overrides
-- **THEN** the second resolution SHALL use the scoped/default settings, and no state from the first call SHALL remain reachable from the selector reference
 
 #### Scenario: Query evaluates an absolute expression without the root
 
@@ -55,24 +59,7 @@ A selector reference SHALL carry only selector data — the query and the root c
 
 ### Requirement: Selectors are re-evaluated, captures are pinned
 
-A selector-backed reference SHALL be re-evaluated on every use; the library SHALL NOT reuse a node resolved by an earlier call. A captured element — a `UiNode` passed into a keyword, including `Set Root ${node}` and the captured-element form of `Wait Until Gone` — SHALL be pinned to exactly that node and SHALL NOT be re-resolved.
-
-A scoped root is the one exception: the element a root binding resolved to SHALL be reused while it still reports itself valid *and* still belongs to the resolving instance's runtime, and SHALL be resolved again as soon as either stops holding. A root is looked up on every attempt of a keyword's wait, in addition to that keyword's own target — repetition the suite did not write — and it names a container pinned on purpose, whereas re-evaluating a target selector is the observation the keyword exists to make. When a captured element is no longer valid and the reference holds no selector, the failure SHALL name the element and say that there is nothing to look up again.
-
-#### Scenario: A scoped root is looked up once
-
-- **WHEN** several keywords run against the same scoped root
-- **THEN** the root SHALL be resolved on the first of them and reused by the others
-
-#### Scenario: A root whose element died is looked up again
-
-- **WHEN** the element a scoped root resolved to stops reporting itself valid, e.g. because its window closed
-- **THEN** the next lookup SHALL resolve the root's selector again rather than reuse that element
-
-#### Scenario: A root reused by another import is resolved there
-
-- **WHEN** a selector root binding that one import has already resolved is set as another import's root
-- **THEN** the second import SHALL resolve the selector on its own runtime instead of reusing the first import's element
+Except for a scoped root, a selector-backed reference SHALL be re-evaluated on every use; the library SHALL NOT reuse a node resolved by an earlier call. A captured element — a `UiNode` passed into a keyword, including `Set Root ${node}` and the captured-element form of `Wait Until Gone` — SHALL be pinned to exactly that node and SHALL NOT be re-resolved. When it is no longer valid and the reference holds no selector, the failure SHALL name the element and say there is nothing to look up again.
 
 #### Scenario: The same selector under a changed root re-resolves
 
@@ -94,9 +81,28 @@ A scoped root is the one exception: the element a root binding resolved to SHALL
 - **WHEN** an element is captured and the application then creates another element matching the same selector
 - **THEN** a keyword given the captured element SHALL act on the captured one, or fail because it is no longer valid — never on the newly matching element
 
+### Requirement: A scoped root is reused while it stays valid
+
+The element a root binding resolved to SHALL be reused while it still reports itself valid *and* still belongs to the resolving instance's runtime, and SHALL be resolved again as soon as either stops holding. A root is looked up on every attempt of a keyword's wait, in addition to that keyword's own target — repetition the suite did not write — and it names a container pinned on purpose, whereas re-evaluating a target selector is the observation the keyword exists to make.
+
+#### Scenario: A scoped root is looked up once
+
+- **WHEN** several keywords run against the same scoped root
+- **THEN** the root SHALL be resolved on the first of them and reused by the others
+
+#### Scenario: A root whose element died is looked up again
+
+- **WHEN** the element a scoped root resolved to stops reporting itself valid, e.g. because its window closed
+- **THEN** the next lookup SHALL resolve the root's selector again rather than reuse that element
+
+#### Scenario: A root reused by another import is resolved there
+
+- **WHEN** a selector root binding that one import has already resolved is set as another import's root
+- **THEN** the second import SHALL resolve the selector on its own runtime instead of reusing the first import's element
+
 ### Requirement: A captured element belongs to one runtime
 
-A captured element SHALL record the library instance whose runtime produced it. When a keyword of a different instance is asked to resolve, act on, or evaluate against such a capture — including `Query`'s `root` argument and the activation path that brings a target's window to the front — the keyword SHALL fail with a `BareMetalError` naming the mismatch, rather than passing a foreign node to its own runtime. `Set Root` SHALL apply this check to the whole root chain and to every form its argument takes, including a root binding this keyword returned earlier, so a foreign element is refused when the root is set rather than when it is next read.
+A captured element SHALL record the library instance whose runtime produced it. When a keyword of a different instance is asked to resolve, act on, or evaluate against such a capture — including `Query`'s `root` argument and the activation path that brings a target's window to the front — the keyword SHALL fail with a `BareMetalError` naming the mismatch, rather than passing a foreign node to its own runtime.
 
 #### Scenario: A captured element passed to another import fails loudly
 
@@ -113,6 +119,10 @@ A captured element SHALL record the library instance whose runtime produced it. 
 - **WHEN** `Wait Until Gone` is given a captured element belonging to another import
 - **THEN** it SHALL raise the mismatch error and SHALL NOT report the element as gone
 
+### Requirement: Set Root refuses a foreign element when the root is set
+
+`Set Root` SHALL apply the check of *A captured element belongs to one runtime* to the whole root chain and to every form its argument takes, including a root binding this keyword returned earlier, so a foreign element is refused when the root is set rather than when it is next read.
+
 #### Scenario: A restored root pinning a foreign element fails when it is set
 
 - **WHEN** the root value returned by `Set Root` of one import — a root that pins an element — is passed to `Set Root` of another import
@@ -120,7 +130,7 @@ A captured element SHALL record the library instance whose runtime produced it. 
 
 ### Requirement: Several matches resolve to the first in document order
 
-When a selector matches several elements, a keyword that acts on one element, `Query` with `only_first=${True}`, and the waits SHALL use the first match in document order. `Query` without `only_first` SHALL list the matches in document order, each once. A positional predicate inside a step of the selector SHALL count per parent, while a positional predicate on a parenthesized selector SHALL count over all matches. The XPath rules behind this are those of the `xpath-evaluation` capability. The scenarios are verifiable on the mock; they hold for every provider, because all providers share the engine.
+A keyword acting on one element, `Query` with `only_first=${True}`, and the waits SHALL use the first of several matches in document order; `Query` without `only_first` SHALL list the matches in document order, each once. A positional predicate inside a step SHALL count per parent, and one on a parenthesized selector over all matches. The XPath rules behind this are those of `xpath-evaluation`. The scenarios, verifiable on the mock, hold for every provider, as all providers share the engine.
 
 #### Scenario: A keyword acts on the first match in document order
 

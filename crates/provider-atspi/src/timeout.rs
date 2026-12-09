@@ -489,7 +489,10 @@ mod tests {
         assert!(log.is_empty(), "the caller returns the timeout, so the helper logs nothing: {log}");
     }
 
-    // Spec: *A subject that stays slow is warned once per episode*.
+    // Spec: *A subject that stays slow is warned once per episode*, *A single slow
+    // call is recorded at debug level only*, *A subject warned about for not answering
+    // is not warned about again for being slow* and *AT-SPI counts slow operations per
+    // application instance*.
 
     const SLOW: Duration = Duration::from_millis(1001);
 

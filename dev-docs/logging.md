@@ -810,28 +810,54 @@ attach `output.xml`. Leave trace off unless it is asked for: trace names every t
 
 ## 19. Where this is specified
 
-The requirements of the `diagnostic-logging` spec, and the sections that explain them:
+The requirements of the `diagnostic-logging` spec, and the sections that explain them. Each entry
+starts with the requirement that states the rule; the ones after it in the same entry follow it
+directly in the spec and state its parts:
 
-- *Each level has one meaning* — §3, including the typed-text precedence and the Python INFO rule.
-- *Warnings and errors state their consequence and are reported once per episode* — §3 (warn and
-  error), §5, and §18 for the healthy-run rule.
+- *Each level has one meaning*; *Errors and warnings reach the user by default, other native records
+  only when switched on* — §3, including the typed-text precedence and the Python INFO rule.
+- *Warnings and errors state their consequence and are reported once per episode* — §5; *A warning
+  or error states its consequence and is absent from a healthy session* — §3 (warn and error), and
+  §18 for the healthy-run rule.
 - *A failure returned to the caller is not reported again* — §4.
-- *Decisions name what was decided* — §6.
-- *Fallbacks that change an action's effect are reported* — §7.
-- *Keyword actions are described at debug level* — §15.
-- *Elements are described in one form* — §13.
-- *Keywords do not repeat the text they are given to type* — §16.
-- *The level setting means the same everywhere* — §17.
-- *Configuration mistakes are reported* — §9.
-- *A capability that is not there says so once* — §8.
-- *XPath evaluation's own diagnostics exist in debug builds only* — §12.
-- *A subject that stays slow is warned once per episode* — §3 (*Slow calls*) and §5.
-- *A failed window lookup is reported by the layer that decides what it means* — §4, and §5 for the
-  substituted window bounds.
-- *An AT-SPI window-state read that falls back to False is traceable* — §4.
-- *An X11 display's window mode is recorded once, and its window manager findings are warned once* —
-  §5 (*Once per process*) and §8.
+- *Decisions name what was decided*; *A decision without a usable alternative is warned about* — §6.
+- *Fallbacks that change an action's effect are reported*; *A failed automatic activation is recorded
+  at debug and the action proceeds* — §7.
+- *Keyword actions are described at debug level*; *Keyword lines stay out of a log at the default
+  level*; *A keyboard keyword's line gives the length of its input, not the text* — §15.
+- *Elements are described in one form*; *Error messages name no internal types and say which lookup
+  failed* — §13.
+- *Keywords do not repeat the text they are given to type*; *An error for a character or key that
+  cannot be typed says why*; *A key name that cannot be typed hints at how to write a literal `<`*;
+  *A sequence that does not parse is explained in the user's terms*; *The keyboard keywords accept a
+  `Secret`*; *An error for a `Secret` gives only the position and the kind of failure* — §16.
+- *The level setting means the same everywhere*; *Only RUST_LOG takes filter directives*; *A single
+  level applies to PlatynUI's own modules, error and off to every module*; *A rejected level value is
+  reported once and the next source applies* — §17.
+- *Configuration mistakes are reported*; *A configuration value the Python binding cannot pass on is
+  reported*; *A profile value of the wrong type is rejected*; *A profile key that no field reads is
+  reported* — §9.
+- *A capability that is not there says so once*; *A missing Java Access Bridge says so once a Java
+  window needs it* — §8.
+- *XPath evaluation's own diagnostics exist in debug builds only*; *XPath evaluation's records follow
+  the level setting in a debug build*; *The XPath trace function is recorded in every build*; *XPath
+  evaluation returns its failures and logs no warning or error* — §12.
+- *A subject that stays slow is warned once per episode*; *A single slow call is recorded at debug
+  level only*; *A subject warned about for not answering is not warned about again for being slow*;
+  *AT-SPI counts slow operations per application instance* — §3 (*Slow calls*) and §5.
+- *A failed window lookup is reported by the layer that decides what it means*; *An X11 window lookup
+  error says why no window was found* — §4; *Only the layer that decides what a failed window lookup
+  means reports it* — §4, and §5 for the substituted window bounds.
+- *An AT-SPI window-state read that falls back to False is traceable*; *A window manager without
+  window management adds no window-state record* — §4.
+- *An X11 display's window mode is recorded once, and its window manager findings are warned once*;
+  *An X11 display's window mode is recorded at info, and bare mode is not warned about*; *Missing
+  window-manager hints are one warning*; *Only missing window-manager hints are warned about*; *A
+  window-manager check that cannot be made is one warning* — §5 (*Once per process*) and §8.
 
-The `native-logging` spec (*Only native warnings and errors are produced by default*) is §17 together
-with [`python-bindings.md`](python-bindings.md); the reporting rules of the `runtime-session-config`
-spec (*Unclaimed configuration keys are tolerated*) are §9.
+The `native-logging` spec (*Only native warnings and errors are produced by default*, *The native
+level follows the shared level setting, with native_log_level as the requested level*, *The most
+verbose level request of the live library instances applies*) is §17 together with
+[`python-bindings.md`](python-bindings.md); the reporting rules of the `runtime-session-config` spec
+(*Unclaimed configuration keys are tolerated*, *Unknown top-level keys and non-dict buckets are warned
+about*) are §9.

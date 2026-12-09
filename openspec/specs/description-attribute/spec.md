@@ -40,9 +40,28 @@ Each provider SHALL source `Description` exclusively from its platform's accessi
 - the Java Access Bridge: the accessible description the bridge reports for the element;
 - the Java agent's Swing/AWT adapter: the accessible description Swing reports (`AccessibleContext.getAccessibleDescription()`).
 
-Providers MUST NOT fall back to help/tooltip-like properties (`Accessible.HelpText`, UIA `HelpText`, `LegacyIAccessible.Description`); those remain available under the `native:` namespace only. Where the toolkit itself derives the accessible description, the derived value is the accessible description. Swing, for example, reports a component's tool tip text as its accessible description when nothing else is set. The macOS AX provider is a stub and emits no `Description`.
+The macOS AX provider is a stub and emits no `Description`.
 
-Every provider SHALL take the value unmodified (capability `attribute-values`). A description that consists only of whitespace is a description, not an empty one.
+#### Scenario: UIA attribute() fast-path and attributes() agree
+- **GIVEN** a UIA element with a non-empty `FullDescription`
+- **WHEN** the attribute is read via direct lookup `attribute(Control, "Description")` and via full enumeration `attributes()`
+- **THEN** both return the same value
+- *(real-provider only)*
+
+#### Scenario: The Java Access Bridge sources the bridge's description
+- **GIVEN** the Swing test application served through the Java Access Bridge, with the push button `names-button` whose accessible description is `A button with a developer name`
+- **WHEN** the button's attributes are enumerated, `Description` is looked up by name, and its description accessor is read
+- **THEN** all three SHALL return `A button with a developer name`
+- *(real-provider only; the Java live fixture on Windows)*
+
+#### Scenario: The Java agent sources Swing's description
+- **GIVEN** the same button served through the Java agent
+- **WHEN** its `@Description` and its description accessor are read
+- **THEN** both SHALL be `A button with a developer name`
+- *(real-provider only; the Java agent on Windows)*
+
+### Requirement: No fallback to help or tooltip properties
+Providers MUST NOT fall back to help/tooltip-like properties (`Accessible.HelpText`, UIA `HelpText`, `LegacyIAccessible.Description`); those remain available under the `native:` namespace only.
 
 #### Scenario: AT-SPI sources Accessible.Description only
 - **GIVEN** an AT-SPI element whose `Accessible.Description` is empty but whose `Accessible.HelpText` is non-empty
@@ -57,11 +76,8 @@ Every provider SHALL take the value unmodified (capability `attribute-values`). 
 - **THEN** no `control:Description` attribute is present
 - *(real-provider only: verified manually/via Inspector on Windows)*
 
-#### Scenario: UIA attribute() fast-path and attributes() agree
-- **GIVEN** a UIA element with a non-empty `FullDescription`
-- **WHEN** the attribute is read via direct lookup `attribute(Control, "Description")` and via full enumeration `attributes()`
-- **THEN** both return the same value
-- *(real-provider only)*
+### Requirement: The description is taken as the toolkit reports it
+Every provider SHALL take the value unmodified (capability `attribute-values`). A description that consists only of whitespace is a description, not an empty one. Where the toolkit itself derives the accessible description, the derived value is the accessible description. Swing, for example, reports a component's tool tip text as its accessible description when nothing else is set.
 
 #### Scenario: AT-SPI keeps the description's whitespace
 - **GIVEN** an AT-SPI element whose `Accessible.Description` is `  Closes the dialog  `
@@ -80,18 +96,6 @@ Every provider SHALL take the value unmodified (capability `attribute-values`). 
 - **WHEN** its `native:Accessible.Description` is read
 - **THEN** it SHALL be `Closes the dialog `, equal to its `control:Description`
 - *(verified on the provider's mapping in isolation)*
-
-#### Scenario: The Java Access Bridge sources the bridge's description
-- **GIVEN** the Swing test application served through the Java Access Bridge, with the push button `names-button` whose accessible description is `A button with a developer name`
-- **WHEN** the button's attributes are enumerated, `Description` is looked up by name, and its description accessor is read
-- **THEN** all three SHALL return `A button with a developer name`
-- *(real-provider only; the Java live fixture on Windows)*
-
-#### Scenario: The Java agent sources Swing's description
-- **GIVEN** the same button served through the Java agent
-- **WHEN** its `@Description` and its description accessor are read
-- **THEN** both SHALL be `A button with a developer name`
-- *(real-provider only; the Java agent on Windows)*
 
 #### Scenario: A Swing tool tip is the description Swing derives
 - **GIVEN** a Swing component with the tool tip text `Save the file` and no accessible description set

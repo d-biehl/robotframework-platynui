@@ -8,11 +8,9 @@ How every provider passes attribute values through. String values are taken exac
 
 ### Requirement: Providers pass string values through unmodified
 
-Every provider SHALL take each string value it reads from its platform exactly as reported. It SHALL NOT trim or collapse whitespace, at the edges or inside, and SHALL NOT replace, add or remove characters. A value that consists only of whitespace is a value.
+Every provider SHALL take each string value it reads from its platform exactly as reported. It SHALL NOT trim or collapse whitespace, at the edges or inside, and SHALL NOT replace, add or remove characters. A value of whitespace only is a value.
 
-This SHALL hold in every attribute namespace (`control`, `item`, `app`, `native`), for every provider, including providers added later. It covers strings inside structured values as well, such as the keys and values of an object attribute and the entries of an array.
-
-Where a platform transports a typed value as a string, the provider SHALL parse the unmodified string into that type. The Java Access Bridge is such a case: it sends an accessible value, a `java.lang.Number`, as its `toString()`. A string that does not parse SHALL stay the unchanged string.
+This SHALL hold in every attribute namespace (`control`, `item`, `app`, `native`) and for every provider, including providers added later, and for strings inside structured values, such as an object attribute's keys and values and an array's entries.
 
 #### Scenario: An AT-SPI name keeps its whitespace
 
@@ -56,13 +54,6 @@ Where a platform transports a typed value as a string, the provider SHALL parse 
 - **THEN** it SHALL carry all three entries with their keys and values as reported
 - **NOTE** Verified on the provider's mapping in isolation.
 
-#### Scenario: A JAB value string is parsed without trimming
-
-- **GIVEN** a Java Access Bridge element whose current value string is `50`, and one whose current value string is `n/a `
-- **WHEN** their `control:Value` and `native:Value.Current` are read
-- **THEN** the first SHALL be the number `50`, and the second SHALL be the string `n/a `, unchanged
-- **NOTE** Verified on the provider's conversion in isolation.
-
 #### Scenario: A whitespace-only identifier shows in a one-line description
 
 - **GIVEN** an element named `Save` whose `Id` consists of two spaces
@@ -77,13 +68,23 @@ Where a platform transports a typed value as a string, the provider SHALL parse 
 - **THEN** the name SHALL be that space, not absent
 - **NOTE** Verified on the decision in isolation.
 
+### Requirement: A typed value sent as a string is parsed from the unmodified string
+
+Where a platform transports a typed value as a string, the provider SHALL parse the unmodified string into that type. The Java Access Bridge is such a case: it sends an accessible value, a `java.lang.Number`, as its `toString()`. A string that does not parse SHALL stay the unchanged string.
+
+#### Scenario: A JAB value string is parsed without trimming
+
+- **GIVEN** a Java Access Bridge element whose current value string is `50`, and one whose current value string is `n/a `
+- **WHEN** their `control:Value` and `native:Value.Current` are read
+- **THEN** the first SHALL be the number `50`, and the second SHALL be the string `n/a `, unchanged
+- **NOTE** Verified on the provider's conversion in isolation.
+
 ### Requirement: Whether an empty string is a value depends on the attribute group
 
 The empty string SHALL be handled per attribute group:
 
-- **Common attributes:** `Name` SHALL be present on every `control:` and `item:` node, and the empty string is a valid `Name`. `Id` and `Description` SHALL be present only when their value is not the empty string (specs `id-attribute`, `description-attribute`). A value of whitespace only is not empty.
-- **Pattern attributes** SHALL NOT be omitted or set to null because their value is the empty string. When the element implements the pattern, `""` is the attribute's value.
-- **Native attributes** SHALL be passed through one to one: an empty string stays `""`. A property the platform does not report at all, because it is unsupported or its read failed, stays absent or null.
+- **Common attributes:** `Name` SHALL be present on every `control:` and `item:` node, and the empty string is a valid `Name`. `Id` and `Description` SHALL be present only when not empty (specs `id-attribute`, `description-attribute`). A whitespace-only value is not empty.
+- **Pattern attributes** SHALL NOT be omitted or set to null for being the empty string: when the element implements the pattern, `""` is the attribute's value.
 
 #### Scenario: An empty text field keeps an empty Text
 
@@ -105,6 +106,10 @@ The empty string SHALL be handled per attribute group:
 - **WHEN** its `Id` and `Description` are decided
 - **THEN** neither SHALL be present
 - **NOTE** Verified on the provider's decision in isolation.
+
+### Requirement: Native attributes pass the empty string through one to one
+
+Native attributes SHALL be passed through one to one: an empty string stays `""`. A property the platform does not report at all, because it is unsupported or its read failed, stays absent or null.
 
 #### Scenario: An empty UIA native property is listed
 

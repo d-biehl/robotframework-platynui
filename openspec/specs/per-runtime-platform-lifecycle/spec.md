@@ -17,7 +17,7 @@ two library instances in one process drive independent sessions (see
 ## Requirements
 ### Requirement: A runtime owns and releases its platform instances
 
-Each runtime SHALL own the platform devices it uses (pointer, keyboard, screenshot, highlight, window manager, desktop info) as instances created for that runtime, holding their connection through a shared owned handle rather than a process-global static. When the runtime is dropped, its platform instances SHALL be released and their connection closed, and any per-session background threads (for example the highlight overlay thread) SHALL be signalled to stop and joined. There SHALL be no reference-counted, process-global lease governing platform initialization or shutdown.
+Each runtime SHALL own the platform devices it uses (pointer, keyboard, screenshot, highlight, window manager, desktop info) as its own instances, holding their connection through a shared owned handle, not a process-global static. Dropping the runtime SHALL release them, close their connection, and signal any per-session background threads, such as the highlight overlay thread, to stop, and join them. No reference-counted, process-global lease SHALL govern platform initialization or shutdown.
 
 #### Scenario: Dropping a runtime closes its connection
 
@@ -40,7 +40,7 @@ Constructing a runtime after a previous runtime has been fully torn down SHALL e
 
 ### Requirement: Runtimes share no platform state
 
-Two runtimes SHALL NOT share any platform connection, device instance, or mutable process-global platform state. One runtime's construction or teardown SHALL NOT affect another runtime's ability to operate. A runtime SHALL connect to exactly the session named by its `config` (or, absent config, the environment-derived session), independent of any other runtime. This holds for every backend converted to per-runtime ownership; a backend that still keeps process-global state (Wayland in this phase — see the proposal's non-goals) satisfies this requirement only once it is internalized.
+Two runtimes SHALL NOT share any platform connection, device instance, or mutable process-global platform state. One runtime's construction or teardown SHALL NOT affect another's ability to operate. A runtime SHALL connect to exactly the session its `config` names (absent config, the environment-derived one), independent of any other runtime. A backend that still keeps process-global state (Wayland in this phase — see the proposal's non-goals) satisfies this only once it is internalized.
 
 #### Scenario: One runtime's teardown does not disturb another (real provider, X11)
 

@@ -8,7 +8,7 @@ An application node (`app:Application`) that a provider creates for a process re
 
 ### Requirement: An application node is valid while its process runs
 
-An application node that a provider creates for a process — UI Automation, the Java Access Bridge and the Java agent create one per process — SHALL report itself valid while the process it was created for is running, and invalid once that process has ended. The process SHALL be identified by its pid together with its start time, both recorded when the node is created, so that a later process that receives the same pid does not make the node valid again. An application node for a process that no longer exists when the node is created SHALL be invalid from the start. Validity SHALL NOT depend on whether the process still has windows.
+An application node that a provider creates for a process — UI Automation, the Java Access Bridge and the Java agent create one per process — SHALL report itself valid while the process it was created for is running, and invalid once that process has ended. An application node for a process that no longer exists when the node is created SHALL be invalid from the start. Validity SHALL NOT depend on whether the process still has windows.
 
 #### Scenario: The application's process ends
 
@@ -24,13 +24,6 @@ An application node that a provider creates for a process — UI Automation, the
 - **THEN** the node SHALL still report itself valid
 - **NOTE:** Exercised at the provider's unit level with a spawned child process that has no window.
 
-#### Scenario: A reused pid is another process
-
-- **GIVEN** an application node recorded for pid `P` with start time `T`
-- **WHEN** a process with pid `P` but a different start time is running
-- **THEN** the node SHALL report itself invalid
-- **NOTE:** Exercised at the unit level with a recorded start time that does not match the running process. A real reuse of a pid cannot be provoked on demand.
-
 #### Scenario: The process was gone before the node was created
 
 - **GIVEN** a top-level window whose process exits after the window was listed
@@ -44,6 +37,17 @@ An application node that a provider creates for a process — UI Automation, the
 - **WHEN** the application's process exits and a keyword looks up a relative target with a short timeout
 - **THEN** the keyword SHALL fail with `RootNotFoundError` naming the root selector, not with `ElementNotFoundError` for the target
 - **NOTE:** Verifiable only against a real provider: on the Windows lane for an application served by UI Automation and for a Swing application served by the Java Access Bridge and by the Java agent.
+
+### Requirement: An application node identifies its process by pid and start time
+
+The process an application node was created for SHALL be identified by its pid together with its start time, both recorded when the node is created, so that a later process that receives the same pid does not make the node valid again.
+
+#### Scenario: A reused pid is another process
+
+- **GIVEN** an application node recorded for pid `P` with start time `T`
+- **WHEN** a process with pid `P` but a different start time is running
+- **THEN** the node SHALL report itself invalid
+- **NOTE:** Exercised at the unit level with a recorded start time that does not match the running process. A real reuse of a pid cannot be provoked on demand.
 
 ### Requirement: An application node whose process cannot be inspected stays valid
 

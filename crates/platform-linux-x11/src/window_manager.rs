@@ -1496,7 +1496,8 @@ fn first_report(disp: &str, report: Report) -> bool {
 
 /// Report what the EWMH check found on display `disp`, once per process for
 /// each display (spec `diagnostic-logging`, *An X11 display's window mode is
-/// recorded once, and its window manager findings are warned once*).
+/// recorded once, and its window manager findings are warned once* and the
+/// requirements that follow it).
 ///
 /// The window mode is recorded at info: bare mode is a supported setup, and the
 /// operations only a window manager provides fail by name when they are called.
@@ -1718,8 +1719,9 @@ mod tests {
         }
 
         // Spec (`diagnostic-logging`): *A failed window lookup is reported by
-        // the layer that decides what it means*. The order of the choice is
-        // covered by the tests below.
+        // the layer that decides what it means* and *An X11 window lookup error
+        // says why no window was found*. The order of the choice is covered by
+        // the tests below.
 
         fn looked_at() -> LookedAt {
             LookedAt { windows: 5, without_pid: 2 }
@@ -1984,7 +1986,8 @@ mod tests {
         use crate::test_log::{at_level, logged, warnings};
 
         // Spec (`diagnostic-logging`): *An X11 display's window mode is
-        // recorded once, and its window manager findings are warned once*.
+        // recorded once, and its window manager findings are warned once* and
+        // the requirements that follow it.
         // What was reported is process-wide, so every test uses displays of
         // its own.
 
@@ -2158,7 +2161,8 @@ mod tests {
         assert!(!decode_window_state(&[], false, &atoms).topmost);
     }
 
-    // ── Own-window ownership (spec: Hit-test excludes the host process's own UI) ──
+    // ── Own-window ownership (spec `element-at-point`: Hit-test excludes the host
+    // process's own UI, and the X11 requirements that follow it) ──
 
     const OURS: u32 = 4242;
     const SOMEBODY_ELSE: u32 = 7;

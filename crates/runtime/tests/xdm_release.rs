@@ -390,7 +390,7 @@ fn the_second_match_overall_is_the_child_of_the_first() {
     assert_eq!(ids(evaluate(None, "(//Button)[2]", options(&root)).expect("query")), ["root/0/0/0/0"]);
 }
 
-// --- The next query may reuse the snapshot ---
+// --- The next query may reuse the snapshot; A retained snapshot is revalidated before the next query ---
 
 #[rstest]
 fn repeating_a_query_on_a_retained_snapshot_reads_nothing_new() {
@@ -458,6 +458,8 @@ fn an_added_node_appears_only_after_the_snapshot_was_discarded() {
 }
 
 // --- A snapshot that ends is released ---
+// With "A retained snapshot does not grow through revalidation" and "A provider that panics fails
+// the query without aborting the process".
 
 #[rstest]
 fn a_discarded_snapshot_is_released(#[values(Parents::Weak, Parents::Kept)] parents: Parents) {

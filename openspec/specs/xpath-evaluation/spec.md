@@ -8,7 +8,7 @@ What the XPath engine returns for a path expression: its nodes in document order
 
 ### Requirement: A path returns its nodes in document order without duplicates
 
-The engine SHALL return the nodes that a path expression `E1/E2` selects in document order, each node once. This SHALL hold for every step shape: child, self, attribute, descendant, descendant-or-self, following, following-sibling, parent, ancestor, ancestor-or-self, preceding, preceding-sibling, a filter-expression step, and a path whose first operand is an arbitrary node sequence. It SHALL hold whether or not the model's nodes carry document-order keys. Nodes of different trees in one result SHALL keep a stable order without an error. A final step that yields atomic values SHALL keep their order.
+The engine SHALL return the nodes that a path expression `E1/E2` selects in document order, each node once. This SHALL hold for every step shape: child, self, attribute, descendant, descendant-or-self, following, following-sibling, parent, ancestor, ancestor-or-self, preceding, preceding-sibling, a filter-expression step, and a path whose first operand is an arbitrary node sequence. It SHALL hold whether or not the model's nodes carry document-order keys.
 
 #### Scenario: Matches at different depths come out in document order
 
@@ -70,11 +70,19 @@ The engine SHALL return the nodes that a path expression `E1/E2` selects in docu
 - **WHEN** a path that has to sort nodes including that node is evaluated
 - **THEN** the evaluation SHALL complete without a panic, and SHALL return each node once, in the same order on every run
 
+### Requirement: A result with nodes of different trees has a stable order
+
+Nodes of different trees in one result SHALL keep a stable order without an error.
+
 #### Scenario: Nodes of different trees keep a stable order
 
 - **GIVEN** two separate documents `d1:[x]` and `d2:[x]` whose nodes are combined in one expression
 - **WHEN** a path that has to sort nodes of both trees is evaluated twice
 - **THEN** both evaluations SHALL return the same order without an error
+
+### Requirement: A final step's atomic values keep their order
+
+A final step that yields atomic values SHALL keep their order.
 
 #### Scenario: Atomic results keep their order
 
@@ -85,7 +93,7 @@ The engine SHALL return the nodes that a path expression `E1/E2` selects in docu
 
 ### Requirement: A positional predicate in a step counts per context node
 
-A predicate within a step that uses `position()` or `last()`, or that yields a number, SHALL be evaluated for each context node separately. It SHALL count along the step's axis from that context node: in document order for forward axes, and in reverse document order for reverse axes. The step's result SHALL be the union of the per-context results, in document order. A predicate that is not positional SHALL select a node by its condition alone, so it selects the same nodes whether it is evaluated per context node or over the whole step.
+A predicate within a step that uses `position()` or `last()`, or that yields a number, SHALL be evaluated for each context node separately. It SHALL count along the step's axis from that context node: forward axes in document order, reverse axes in reverse document order. The step's result SHALL be the union of the per-context results, in document order. A non-positional predicate SHALL select a node by its condition alone, whether it is evaluated per context node or over the whole step.
 
 #### Scenario: The first match of every parent
 
@@ -179,13 +187,7 @@ A predicate on a parenthesized expression, `(E)[p]`, SHALL count `position()` an
 
 ### Requirement: The first result does not require reading the rest of the tree
 
-The first item of a streamed evaluation (the first item of the engine's stream, and what the runtime's `evaluate_single` returns) SHALL be the first item of the full result in document order. For the shapes `//T[p]`, `.//T[p]`, `A//T[p]`, `//A/T[p]`, `(//T[p])[1]`, `//T[n]`, `.//T[p][n]`, `.//(A|B)[p]` whose predicates do not count positions, and chains of child steps after them, finding the first item SHALL read only the lists of children of the item's ancestors, of the item itself, and of nodes that precede it in document order. A positional predicate `[1]`, `[k]` or `[position() <= k]` SHALL stop before it reads an item that it can no longer match.
-
-#### Scenario: The first match of a descendant search
-
-- **GIVEN** the tree `W:[P1:[B1,B2],B3,P2:[B4,B5]]`
-- **WHEN** the first item of `//B` is taken
-- **THEN** it SHALL be `B1`
+For the shapes `//T[p]`, `.//T[p]`, `A//T[p]`, `//A/T[p]`, `(//T[p])[1]`, `//T[n]`, `.//T[p][n]`, `.//(A|B)[p]` whose predicates do not count positions, and chains of child steps after them, finding the first item of a streamed evaluation SHALL read only the lists of children of the item's ancestors, of the item itself, and of nodes that precede it in document order. A positional predicate `[1]`, `[k]` or `[position() <= k]` SHALL stop before it reads an item that it can no longer match.
 
 #### Scenario: The first match reads only what precedes it
 
@@ -207,17 +209,27 @@ The first item of a streamed evaluation (the first item of the engine's stream, 
 - **THEN** the result SHALL be `B0_19`, and only the lists of the document, `W` and `P0` SHALL have been read
 - **NOTE:** The idiom BareMetal recommends for a container known to be unique. Before the fix it read all 1,052 lists.
 
-#### Scenario: A shape that has to sort still returns the first node in document order
-
-- **GIVEN** the tree `W:[P1:[B1,B2],B3,P2:[B4,B5]]`
-- **WHEN** the first item of `//B/..` is taken
-- **THEN** it SHALL be `W`
-
 #### Scenario: Cancellation stops a sort
 
 - **GIVEN** a cancellation flag that is set while a path sorts its nodes
 - **WHEN** the evaluation continues
 - **THEN** it SHALL stop with the cancellation error, as streaming evaluations do
+
+### Requirement: The first streamed item is the first in document order
+
+The first item of a streamed evaluation (the first item of the engine's stream, and what the runtime's `evaluate_single` returns) SHALL be the first item of the full result in document order.
+
+#### Scenario: The first match of a descendant search
+
+- **GIVEN** the tree `W:[P1:[B1,B2],B3,P2:[B4,B5]]`
+- **WHEN** the first item of `//B` is taken
+- **THEN** it SHALL be `B1`
+
+#### Scenario: A shape that has to sort still returns the first node in document order
+
+- **GIVEN** the tree `W:[P1:[B1,B2],B3,P2:[B4,B5]]`
+- **WHEN** the first item of `//B/..` is taken
+- **THEN** it SHALL be `W`
 
 ### Requirement: Walks end when siblings share an identity
 

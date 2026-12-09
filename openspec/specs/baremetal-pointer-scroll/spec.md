@@ -30,7 +30,7 @@ The library SHALL provide a `Pointer Scroll` keyword that emits mouse-wheel scro
 
 ### Requirement: Pointer Scroll targets like the other pointer keywords
 
-`Pointer Scroll` SHALL accept a target the same way as the other pointer keywords: an optional `descriptor` as the first argument (a selector or a captured element), optional keyword-only `x`/`y`, and `activate`, `overrides` and `query_overrides`. When a target (descriptor or coordinates) is given, the pointer SHALL be moved over it before scrolling, so the wheel acts on the widget under the cursor. With no target it SHALL scroll at the current pointer position. Per-call waiting SHALL be configurable only via `query_overrides`, and window activation SHALL follow `activate` / the library default, consistent with the other pointer keywords.
+`Pointer Scroll` SHALL accept a target the same way as the other pointer keywords: an optional `descriptor` as the first argument (a selector or a captured element), optional keyword-only `x`/`y`, and `activate`, `overrides` and `query_overrides`. When a target (descriptor or coordinates) is given, the pointer SHALL be moved over it before scrolling, so the wheel acts on the widget under the cursor. With no target it SHALL scroll at the current pointer position.
 
 #### Scenario: Scroll over an element
 
@@ -41,6 +41,10 @@ The library SHALL provide a `Pointer Scroll` keyword that emits mouse-wheel scro
 
 - **WHEN** `Pointer Scroll` is called with no target (`descriptor` `${None}` and no coordinates)
 - **THEN** it SHALL scroll at the current pointer position without first moving
+
+### Requirement: Pointer Scroll waits and activates like the other pointer keywords
+
+For `Pointer Scroll`, per-call waiting SHALL be configurable only via `query_overrides`, and window activation SHALL follow `activate` / the library default, consistent with the other pointer keywords.
 
 #### Scenario: Missing target fails like the other pointer keywords
 

@@ -33,9 +33,7 @@ The bounds of a node inside a window SHALL be the window's coordinate origin plu
 
 ### Requirement: A popup is placed where the platform shows it
 
-A node SHALL be a popup when it is a transient popup grafted under its application, when it reports the AT-SPI popup layer, as GTK 4 popovers do, or when it hangs directly under its application and its size matches a popup the platform lists for its process (see *A popup is matched to the platform's popup by its surface*), as GTK 3's context-menu window does. Which node hangs under its application as a popup SHALL be decided from the platform's popup list, not from the node's role. A popup matched to a listed popup of the platform SHALL have the listed visible rectangle as its own bounds. Its descendants SHALL be placed at the listed surface's origin plus their position relative to the popup node.
-
-A popup directly under its application is not a top-level window: the provider SHALL NOT look it up through the window manager, and SHALL give it no window patterns and no window-state attributes.
+A node SHALL be a popup when it is a transient popup grafted under its application, when it reports the AT-SPI popup layer, as GTK 4 popovers do, or when it hangs directly under its application and its size matches a popup the platform lists for its process, as GTK 3's context-menu window does. A popup matched to a listed popup SHALL have the listed visible rectangle as its own bounds. Its descendants SHALL be placed at the listed surface's origin plus their position relative to the popup node.
 
 #### Scenario: An item of a GTK 4 submenu is clicked where it is drawn
 
@@ -58,6 +56,10 @@ A popup directly under its application is not a top-level window: the provider S
 - **THEN** the node's bounds SHALL be `(265,179,158,82)`
 - **AND** the descendant SHALL start at `(265,179)`
 - **NOTE** Unit test with geometry sources that answer directly; the numbers are a measured GTK 4 submenu under the PlatynUI compositor.
+
+### Requirement: A popup directly under its application is not a top-level window
+
+Which node hangs under its application as a popup SHALL be decided from the platform's popup list (see *A popup is matched to the platform's popup by its surface*), not from the node's role. A popup directly under its application is not a top-level window: the provider SHALL NOT look it up through the window manager, and SHALL give it no window patterns and no window-state attributes.
 
 #### Scenario: A GTK 3 context menu under its application is no window
 

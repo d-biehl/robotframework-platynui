@@ -342,6 +342,8 @@ fn the_child_sees_the_ready_sessions_environment() {
 }
 
 // ── A requested XWayland that cannot start is a startup error ───────────────
+// With *A session that ends before XWayland is usable is a startup error* and
+// *XWayland startup is bounded by a timeout* (spec `compositor-session-lifecycle`).
 
 #[test]
 fn xwayland_not_found_fails_the_start() {

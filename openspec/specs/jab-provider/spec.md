@@ -5,15 +5,18 @@
 The `jab-provider` capability exposes Java Swing/AWT UI trees on Windows to PlatynUI through the Java Access Bridge (JAB), strictly out-of-process: it reads the JDK-owned `WindowsAccessBridge-64.dll` client and never loads code into, or mutates the configuration of, target JVMs. It surfaces Java top-level windows and their accessibility subtrees as normal PlatynUI nodes (normalized roles, standard attributes, interaction patterns, and window capabilities), coexisting with the UIA provider so a Java window appears exactly once in the merged desktop tree.
 ## Requirements
 ### Requirement: Provider registration and inert absence
-The JAB functionality SHALL be provided as a backend of the single Java provider (`java-provider`), not as an independently registered provider. It SHALL be inert — yielding no nodes and failing nothing — when `WindowsAccessBridge-64.dll` cannot be discovered, or `providers.java.enabled` is false, or `providers.java.jab.enabled` is false. Runtime construction MUST NOT fail because of JAB availability. A missing DLL SHALL be recorded at debug level with the discovery paths tried; it becomes a warning only when a Swing or AWT window is found that no Java backend serves (java-app-classification, *Cross-platform enablement diagnostic*). All other JAB behavior (tree exposure, roles, attributes, patterns, handle hygiene, robustness, diagnostics) is unchanged by the backend refactor.
-
-#### Scenario: Runtime without a JDK on the machine
-- **WHEN** a runtime is created on Windows with no discoverable JAB client DLL
-- **THEN** the runtime comes up normally, the JAB backend contributes no children, the discovery paths tried are recorded at debug level, and no warning is logged until a Swing or AWT window is found that no Java backend serves
+The JAB functionality SHALL be provided as a backend of the single Java provider (`java-provider`), not as an independently registered provider. It SHALL be inert — yielding no nodes and failing nothing — when `providers.java.enabled` is false, or `providers.java.jab.enabled` is false. All other JAB behavior (tree exposure, roles, attributes, patterns, handle hygiene, robustness, diagnostics) is unchanged by the backend refactor.
 
 #### Scenario: Kill switch
 - **WHEN** `providers.java.jab.enabled` is set to `false`
 - **THEN** the backend performs no DLL loading and contributes no nodes
+
+### Requirement: The JAB backend tolerates a missing client DLL
+The backend SHALL also be inert — yielding no nodes and failing nothing — when `WindowsAccessBridge-64.dll` cannot be discovered, and runtime construction MUST NOT fail because of JAB availability. A missing DLL SHALL be recorded at debug level with the discovery paths tried; it becomes a warning only when a Swing or AWT window is found that no Java backend serves (java-app-classification, *A missing Access Bridge DLL is warned about once per process*).
+
+#### Scenario: Runtime without a JDK on the machine
+- **WHEN** a runtime is created on Windows with no discoverable JAB client DLL
+- **THEN** the runtime comes up normally, the JAB backend contributes no children, the discovery paths tried are recorded at debug level, and no warning is logged until a Swing or AWT window is found that no Java backend serves
 
 ### Requirement: Java top-level window discovery
 The provider SHALL discover Java top-level windows via `EnumWindows` + `isJavaWindow` and expose each as a `control:Window` (dialogs as `Dialog`) under the desktop, with `Technology` reported as "JAB", plus `app:Application` grouping by process id. (All scenarios in this spec are real-provider-only: they require a live JVM with the bridge enabled and run in the Windows acceptance lane against the Swing fixture app.)
@@ -38,7 +41,7 @@ The provider SHALL expose the full accessibility subtree beneath each Java windo
 - **THEN** every known role maps to a name from the PlatynUI role vocabulary and unknown roles fall back to generic PascalCase (mock-lane verifiable — pure mapping test; alignment with the AT-SPI2 mapping is followed where the vocabularies coincide, as guidance rather than a requirement)
 
 ### Requirement: Standard attributes and RuntimeId
-Nodes SHALL provide `Name`, `Role`, `Bounds` in desktop coordinates, `IsEnabled`/`IsVisible` (and `IsFocused` where applicable) derived from `states_en_US`, and a `RuntimeId` of the form `jab://<vmID>/<hwnd>[/<child-index-path>]` stable for the element's lifetime; nodes in the `app:Application`-grouped view carry an `app/<pid>` scope prefix (`jab://app/<pid>/…`) so RuntimeIds stay unique across the desktop and app views (mirroring the UIA provider's scoping). `control:Id` SHALL never be emitted (JAB has no developer-id source).
+Nodes SHALL provide `Name`, `Role`, `Bounds` in desktop coordinates, `IsEnabled`/`IsVisible` (and `IsFocused` where applicable) derived from `states_en_US`, and a `RuntimeId` of the form `jab://<vmID>/<hwnd>[/<child-index-path>]` stable for the element's lifetime; nodes in the `app:Application`-grouped view carry the scope prefix `jab://app/<pid>/…` so RuntimeIds stay unique across the desktop and app views. `control:Id` SHALL never be emitted (JAB has no developer-id source).
 
 #### Scenario: Bounds match reality
 - **WHEN** the fixture button's `@Bounds` is compared with a pointer click at the bounds center

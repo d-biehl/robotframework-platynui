@@ -8,17 +8,7 @@ The common `control:Id` attribute and the node's id accessor: which identifier t
 
 ### Requirement: Id is the identifier the toolkit reports, taken by source
 
-The system SHALL define `Id` as a common attribute in the `control` namespace (canonical constant `attribute_names::common::ID`). Its value SHALL be the identifier the element's toolkit reports for automation. Each provider takes it from one source:
-
-- UI Automation: `AutomationId`.
-- AT-SPI: `Accessible.AccessibleId`; when that is the empty string or cannot be read, the first of the object attributes `accessible-id`, `accessible_id` and `id` that is not the empty string.
-- The Java agent's Swing/AWT adapter: `Component.getName()` when the name was set through `setName`, for components and windows only; table cells, rows and other accessibility-only children have none.
-- macOS Accessibility: `AXIdentifier`, once that provider lists elements.
-- The Java Access Bridge and the mock provider report no identifier.
-
-A toolkit that forwards an application's automation id through its accessibility API (AccessKit's author id reaches UIA and AT-SPI) SHALL surface it through that source. The provider SHALL take the value by source, whoever set it: an identifier the toolkit or framework generated counts as the element's `Id` just like one the application set. The provider SHALL NOT substitute another value for a missing identifier: not the name, the process ID, the program name or the runtime id.
-
-Every provider SHALL take the identifier unmodified, whichever source it came from (capability `attribute-values`). An identifier that consists only of whitespace is an identifier, not an empty one.
+`control:Id` SHALL be a common attribute (constant `attribute_names::common::ID`), whose value SHALL be the identifier the element's toolkit reports for automation. A toolkit that forwards an application's automation id through its accessibility API (AccessKit's author id reaches UIA and AT-SPI) SHALL surface it through the provider's source. The provider SHALL take the value by source, whoever set it: a toolkit- or framework-generated identifier counts like an application-set one.
 
 #### Scenario: An AccessKit author id is the Id on every bridge
 
@@ -34,12 +24,37 @@ Every provider SHALL take the identifier unmodified, whichever source it came fr
 - **THEN** it SHALL be `Spinner.nextButton`
 - **NOTE** Real provider only; the Java agent's live fixture on Windows.
 
+### Requirement: Each provider takes the Id from one source
+
+Each provider SHALL take `Id` from one source:
+
+- UI Automation: `AutomationId`.
+- AT-SPI: `Accessible.AccessibleId`; if empty or unreadable, the first non-empty object attribute of `accessible-id`, `accessible_id`, `id`.
+- Java agent, Swing/AWT: `Component.getName()` if set through `setName`, on components and windows only, not table cells, rows or other accessibility-only children.
+- macOS Accessibility: `AXIdentifier`, once it lists elements.
+- Java Access Bridge, mock provider: none.
+
+#### Scenario: An AT-SPI object-attribute identifier is taken unmodified
+
+- **GIVEN** an AT-SPI element whose `Accessible.AccessibleId` is the empty string, whose object attribute `accessible-id` is the empty string, and whose object attribute `id` is ` btn-save `
+- **WHEN** its `Id` is decided
+- **THEN** it SHALL be ` btn-save `, taken from `id` and unchanged
+- **NOTE** Verified on the provider's decision in isolation.
+
+### Requirement: A missing identifier is not substituted
+
+The provider SHALL NOT substitute another value for a missing identifier: not the name, the process ID, the program name or the runtime id.
+
 #### Scenario: A table cell has no Id although the agent reports a name for it
 
 - **GIVEN** a Swing table served by the Java agent, whose cell reports the text it displays as its name and its model value as `native:TableCell.ModelValue`
 - **WHEN** the cell's attributes and id accessor are read
 - **THEN** it SHALL carry no `control:Id`, and its id accessor SHALL return none
 - **NOTE** Real provider only; the Java agent's live fixture on Windows.
+
+### Requirement: The identifier is taken unmodified
+
+Every provider SHALL take the identifier unmodified, whichever source it came from (capability `attribute-values`). An identifier that consists only of whitespace is an identifier, not an empty one.
 
 #### Scenario: An AT-SPI identifier keeps its whitespace
 
@@ -53,13 +68,6 @@ Every provider SHALL take the identifier unmodified, whichever source it came fr
 - **GIVEN** an AT-SPI element whose `Accessible.AccessibleId` consists of two spaces, and whose object attribute `id` is `btn-save`
 - **WHEN** its `Id` is decided
 - **THEN** it SHALL be the two spaces
-- **NOTE** Verified on the provider's decision in isolation.
-
-#### Scenario: An AT-SPI object-attribute identifier is taken unmodified
-
-- **GIVEN** an AT-SPI element whose `Accessible.AccessibleId` is the empty string, whose object attribute `accessible-id` is the empty string, and whose object attribute `id` is ` btn-save `
-- **WHEN** its `Id` is decided
-- **THEN** it SHALL be ` btn-save `, taken from `id` and unchanged
 - **NOTE** Verified on the provider's decision in isolation.
 
 ### Requirement: Id is present only with a value, and the attribute and the accessor agree
@@ -96,7 +104,7 @@ A provider SHALL list `control:Id` exactly when the element has an identifier, a
 
 ### Requirement: Application nodes carry no Id
 
-A node at the application level — the `app` namespace, on every provider — SHALL carry no `Id`: no `control:Id` attribute, and its id accessor SHALL return none. This SHALL hold whatever the node's process ID, its name or program name, and any identifier its toolkit root reports. An application's identity SHALL be its process-ID attribute (`@ProcessId`). Its one-line description SHALL therefore carry no `#` suffix. On AT-SPI, an identifier the application's root object reports SHALL remain readable only as the native attribute `native:Accessible.AccessibleId`.
+An application-level node — the `app` namespace, on every provider — SHALL carry no `Id`, whatever its process ID, name or program name, and any identifier its toolkit root reports: no `control:Id` attribute, and its id accessor SHALL return none. An application's identity SHALL be its `@ProcessId`; its one-line description SHALL therefore carry no `#` suffix. On AT-SPI, an identifier the application's root object reports SHALL remain readable only as `native:Accessible.AccessibleId`.
 
 #### Scenario: An application has no Id although its process ID is known
 

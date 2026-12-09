@@ -9,10 +9,10 @@ Lets the platform's window manager report a top-level window's state: minimized,
 ### Requirement: The window manager reports a window's state
 
 The platform window manager SHALL report, for a resolved top-level window:
-- its visual state, which is exactly one of *normal*, *minimized* or *maximized*;
-- whether the window is kept above other windows (*topmost*).
+- its visual state: exactly one of *normal*, *minimized* or *maximized*;
+- whether it is kept above other windows (*topmost*).
 
-A minimized window SHALL report *minimized*, even if it will come back maximized when activated. A window manager that has no notion of topmost windows SHALL report *not topmost*. A window manager that cannot read window state at all SHALL report the query as an unavailable capability and SHALL NOT guess a state.
+A minimized window SHALL report *minimized*, even if activation brings it back maximized. A window manager without a notion of topmost windows SHALL report *not topmost*. One that cannot read window state at all SHALL report the query as an unavailable capability and SHALL NOT guess a state.
 
 #### Scenario: Normal window
 
@@ -61,7 +61,7 @@ A top-level window that is currently minimized SHALL still be resolvable by the 
 
 ### Requirement: Window-manager-backed providers expose window state attributes
 
-Providers that take window operations from the platform window manager rather than from their toolkit (AT-SPI, JAB) SHALL expose `control:IsMinimized`, `control:IsMaximized` and `control:IsTopmost` on every top-level window node that exposes `control:IsActive`. The values SHALL be read live from the window-state report on each access. `IsMinimized` and `IsMaximized` SHALL never both be `True`. Nodes that are not top-level windows SHALL NOT expose these attributes. When the window cannot be resolved or its state cannot be read, each attribute SHALL read `False`, matching how `IsActive` behaves in that situation.
+Providers that take window operations from the platform window manager rather than from their toolkit (AT-SPI, JAB) SHALL expose `control:IsMinimized`, `control:IsMaximized` and `control:IsTopmost` on every top-level window node that exposes `control:IsActive`. `IsMinimized` and `IsMaximized` SHALL never both be `True`. Nodes that are not top-level windows SHALL NOT expose these attributes.
 
 #### Scenario: Maximized window on Linux
 
@@ -76,13 +76,6 @@ Providers that take window operations from the platform window manager rather th
 - **WHEN** `Minimize Window` is called on it and `@IsMinimized` is then read
 - **THEN** `@IsMinimized` SHALL be `True` and `@IsMaximized` SHALL be `False`
 - **NOTE** real provider only (AT-SPI in the X11 and Wayland acceptance lanes)
-
-#### Scenario: State is read live
-
-- **GIVEN** a top-level window whose `@IsMaximized` has been read as `False`
-- **WHEN** the window is maximized and `@IsMaximized` is read again on the same node
-- **THEN** the second read SHALL be `True`
-- **NOTE** real provider only
 
 #### Scenario: Non-window element
 
@@ -103,3 +96,14 @@ Providers that take window operations from the platform window manager rather th
 - **WHEN** the window is maximized and `@IsMaximized` is read, then minimized and `@IsMinimized` is read
 - **THEN** both reads SHALL be `True`
 - **NOTE** real provider only (Windows acceptance lane with JAB)
+
+### Requirement: Window state attributes are read live from the window manager
+
+Window-manager-backed providers SHALL read the values of `control:IsMinimized`, `control:IsMaximized` and `control:IsTopmost` live from the window-state report on each access. When the window cannot be resolved or its state cannot be read, each attribute SHALL read `False`, matching how `IsActive` behaves in that situation.
+
+#### Scenario: State is read live
+
+- **GIVEN** a top-level window whose `@IsMaximized` has been read as `False`
+- **WHEN** the window is maximized and `@IsMaximized` is read again on the same node
+- **THEN** the second read SHALL be `True`
+- **NOTE** real provider only

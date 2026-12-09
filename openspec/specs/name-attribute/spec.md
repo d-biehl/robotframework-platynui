@@ -8,18 +8,12 @@ The common `control:Name` attribute and the node's name accessor. It covers what
 
 ### Requirement: Name is the accessible name the toolkit reports, taken by source
 
-The system SHALL define `Name` as a common attribute in the `control` namespace (canonical constant `attribute_names::common::NAME`) on every `control:` and `item:` node. Its value SHALL be the accessible name the element's toolkit reports. Each provider takes it from one source:
+The system SHALL define `Name` as a common attribute in the `control` namespace (canonical constant `attribute_names::common::NAME`). Its value SHALL be the accessible name the element's toolkit reports. Each provider takes it from one source:
 
 - UI Automation: `CurrentName`.
 - AT-SPI: `Accessible.Name`.
-- The Java Access Bridge: the accessible name the bridge reports for the element.
-- The Java agent's Swing/AWT adapter: the accessible name Swing reports (`AccessibleContext.getAccessibleName()`). For a component or a window this is its own accessible context. For a table cell, a column header or a list entry it is the accessible context Swing provides for that item.
-
-Every provider SHALL take the value as reported, without rewriting it (capability `attribute-values`).
-
-Where the toolkit itself derives the accessible name, the derived value is the accessible name and SHALL be used as reported. Swing, for example, names a frame or dialog after its title and a table cell after the text its renderer displays when nothing else is set.
-
-A provider SHALL NOT substitute another value for a missing or empty accessible name: not the element's identifier (`Id`), an object attribute, a window title, a table model value, a column header value, a class name or the role. This capability does not govern application nodes; their name follows `application-process-attributes`.
+- The Java Access Bridge: the accessible name the bridge reports.
+- The Java agent's Swing/AWT adapter: the accessible name Swing reports (`AccessibleContext.getAccessibleName()`).
 
 #### Scenario: A Swing component's developer name is its Id, not its Name
 
@@ -43,26 +37,16 @@ A provider SHALL NOT substitute another value for a missing or empty accessible 
 - **THEN** its `@Name` SHALL be `companion-window`, and its title SHALL remain readable as `native:WindowTitle` with the value `<title> companion`
 - **NOTE** Real provider only; the Java agent on Windows.
 
-#### Scenario: A window without an explicit accessible name is named after its title by Swing
+#### Scenario: An element is named by its accessible name on every bridge
 
-- **GIVEN** the Swing test application's main frame, whose title is `T` and which carries no explicitly set accessible name
-- **WHEN** the frame is read through the Java agent
-- **THEN** its `@Name` SHALL be `T`
-- **NOTE** Real provider only. This holds because Swing reports the title as the frame's accessible name, not because the provider reads the title.
+- **GIVEN** the egui test application, whose Click Me button reports the accessible name `Click Me`
+- **WHEN** the button's `@Name` and its name accessor are read
+- **THEN** both SHALL be `Click Me`
+- **NOTE** Real provider only. Runs in the X11, compositor and Windows lanes, so it covers AT-SPI and UI Automation.
 
-#### Scenario: A table cell is named by the text it displays
+### Requirement: The Java agent reads a name from the element's own accessible context
 
-- **GIVEN** the Swing test application's `names-table`, whose `amount` cell holds the model value `1234.5` and displays `1,234.50`
-- **WHEN** the cell is read through the Java agent
-- **THEN** its `@Name` SHALL be `1,234.50`, and no `@Name="1234.5"` SHALL select it
-- **NOTE** Real provider only.
-
-#### Scenario: A table cell whose renderer displays no text has an empty Name
-
-- **GIVEN** the Swing test application's `names-table`, whose `active` cell holds the model value `true` and is displayed as a check box without text
-- **WHEN** the cell is read through the Java agent
-- **THEN** its `@Name` SHALL be the empty string, not `true`
-- **NOTE** Real provider only.
+The Java agent's Swing/AWT adapter SHALL read the name of a component or a window from its own accessible context, and the name of a table cell, a column header or a list entry from the accessible context Swing provides for that item.
 
 #### Scenario: A column header is named by its accessible name
 
@@ -78,12 +62,36 @@ A provider SHALL NOT substitute another value for a missing or empty accessible 
 - **THEN** its name SHALL be `Alpha`
 - **NOTE** Verified on the agent's description in isolation; the fixture has no list outside a combo box popup.
 
-#### Scenario: An element is named by its accessible name on every bridge
+### Requirement: A name the toolkit derives is taken as reported
 
-- **GIVEN** the egui test application, whose Click Me button reports the accessible name `Click Me`
-- **WHEN** the button's `@Name` and its name accessor are read
-- **THEN** both SHALL be `Click Me`
-- **NOTE** Real provider only. Runs in the X11, compositor and Windows lanes, so it covers AT-SPI and UI Automation.
+Every provider SHALL take the value as reported, without rewriting it (capability `attribute-values`).
+
+Where the toolkit itself derives the accessible name, the derived value is the accessible name and SHALL be used as reported. Swing, for example, names a frame or dialog after its title and a table cell after the text its renderer displays when nothing else is set.
+
+#### Scenario: A window without an explicit accessible name is named after its title by Swing
+
+- **GIVEN** the Swing test application's main frame, whose title is `T` and which carries no explicitly set accessible name
+- **WHEN** the frame is read through the Java agent
+- **THEN** its `@Name` SHALL be `T`
+- **NOTE** Real provider only. This holds because Swing reports the title as the frame's accessible name, not because the provider reads the title.
+
+#### Scenario: A table cell is named by the text it displays
+
+- **GIVEN** the Swing test application's `names-table`, whose `amount` cell holds the model value `1234.5` and displays `1,234.50`
+- **WHEN** the cell is read through the Java agent
+- **THEN** its `@Name` SHALL be `1,234.50`, and no `@Name="1234.5"` SHALL select it
+- **NOTE** Real provider only.
+
+### Requirement: A missing or empty accessible name is not substituted
+
+A provider SHALL NOT substitute another value for a missing or empty accessible name: not the element's identifier (`Id`), an object attribute, a window title, a table model value, a column header value, a class name or the role. This capability does not govern application nodes; their name follows `application-process-attributes`.
+
+#### Scenario: A table cell whose renderer displays no text has an empty Name
+
+- **GIVEN** the Swing test application's `names-table`, whose `active` cell holds the model value `true` and is displayed as a check box without text
+- **WHEN** the cell is read through the Java agent
+- **THEN** its `@Name` SHALL be the empty string, not `true`
+- **NOTE** Real provider only.
 
 #### Scenario: An empty Accessible.Name is no name, whatever the object attributes carry
 
@@ -122,7 +130,25 @@ The Java agent keeps:
 
 AT-SPI keeps an element's object attributes, unchanged, in `native:Accessible.Attributes`.
 
+#### Scenario: AT-SPI object attributes stay readable
+
+- **GIVEN** an AT-SPI element whose object attributes carry `label` with the value `Save`
+- **WHEN** its native attributes are mapped
+- **THEN** `native:Accessible.Attributes` SHALL carry `label` with the value `Save`
+- **NOTE** Verified on the provider's mapping in isolation.
+
+### Requirement: Only a set component name is listed as native:ComponentName
+
 `native:ComponentName` SHALL be listed only on components and windows whose component name was set. A table cell, a column header, a table row or a list entry SHALL NOT list it.
+
+#### Scenario: A cell lists no component name
+
+- **GIVEN** any table cell served by the Java agent
+- **WHEN** its attributes are enumerated
+- **THEN** no `native:ComponentName` SHALL be listed
+- **NOTE** Real provider only; the Java agent on Windows.
+
+### Requirement: A table cell's model value keeps its type
 
 `native:TableCell.ModelValue` SHALL carry the model value typed:
 - an integral number (byte, short, int, long) as an integer;
@@ -166,17 +192,3 @@ A cell whose model value is null SHALL NOT list `native:TableCell.ModelValue`.
 - **WHEN** the cell is described by the Java agent
 - **THEN** it SHALL carry no model value, and its node SHALL list no `native:TableCell.ModelValue`
 - **NOTE** Verified on the agent's description and the provider's mapping in isolation; the fixture has no null cell.
-
-#### Scenario: AT-SPI object attributes stay readable
-
-- **GIVEN** an AT-SPI element whose object attributes carry `label` with the value `Save`
-- **WHEN** its native attributes are mapped
-- **THEN** `native:Accessible.Attributes` SHALL carry `label` with the value `Save`
-- **NOTE** Verified on the provider's mapping in isolation.
-
-#### Scenario: A cell lists no component name
-
-- **GIVEN** any table cell served by the Java agent
-- **WHEN** its attributes are enumerated
-- **THEN** no `native:ComponentName` SHALL be listed
-- **NOTE** Real provider only; the Java agent on Windows.

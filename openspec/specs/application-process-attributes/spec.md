@@ -13,14 +13,7 @@ An application node SHALL report its process attributes under these names and na
 - `ProcessId` in the `control` namespace — addressed as `@ProcessId`, the form every window lookup and every suite uses.
 - `ProcessName`, `ExecutablePath`, `CommandLine`, `UserName`, `StartTime` and `Architecture` in the `app` namespace — addressed as `@app:ProcessName` and so on.
 
-A provider SHALL NOT report one of these facts under a second name or namespace as well. A node's display name (`control:Name`) and developer id (`control:Id`) are not process attributes. Where a provider names an application node after its program — UI Automation and the Java Access Bridge do — that name SHALL be the node's `ProcessName`. An application node carries no `control:Id` at all (capability `id-attribute`).
-
-#### Scenario: An application named after its program carries its process name
-
-- **GIVEN** an application node from UI Automation or the Java Access Bridge for a process whose executable is `C:\Tools\ledger.exe`
-- **WHEN** `@Name` and `@app:ProcessName` are read
-- **THEN** both SHALL be `ledger`, so that `app:Application[@Name="ledger"]` and `app:Application[@app:ProcessName="ledger"]` select the same node
-- **NOTE** Real provider only, Windows. Under this contract only `.exe` is removed, and the name follows the process name.
+A provider SHALL NOT report one of these facts under a second name or namespace as well.
 
 #### Scenario: A Java application served by the in-JVM agent carries its process attributes under app
 
@@ -35,13 +28,22 @@ A provider SHALL NOT report one of these facts under a second name or namespace 
 - **WHEN** `/app:Application[@ProcessId=N]` is evaluated with that process ID
 - **THEN** exactly that application node SHALL be selected
 
+### Requirement: An application node named after its program takes its ProcessName as that name
+
+A node's display name (`control:Name`) and developer id (`control:Id`) are not process attributes. Where a provider names an application node after its program — UI Automation and the Java Access Bridge do — that name SHALL be the node's `ProcessName`. An application node carries no `control:Id` at all (capability `id-attribute`).
+
+#### Scenario: An application named after its program carries its process name
+
+- **GIVEN** an application node from UI Automation or the Java Access Bridge for a process whose executable is `C:\Tools\ledger.exe`
+- **WHEN** `@Name` and `@app:ProcessName` are read
+- **THEN** both SHALL be `ledger`, so that `app:Application[@Name="ledger"]` and `app:Application[@app:ProcessName="ledger"]` select the same node
+- **NOTE** Real provider only, Windows. Under this contract only `.exe` is removed, and the name follows the process name.
+
 ### Requirement: A process attribute is reported only when it was determined, never substituted
 
-Every process attribute SHALL be optional, `ProcessId` included. An attribute SHALL be present only when its value was actually determined for that process, from a source that describes that process. Enumerating a node's attributes and testing for one by name SHALL agree: `[@app:CommandLine]` is true exactly when the command line is listed.
+Every process attribute SHALL be optional, `ProcessId` included. An attribute SHALL be present only when its value was actually determined for that process, from a source that describes that process.
 
-An attribute that cannot be determined SHALL be absent. It SHALL NOT be answered with a substituted value: not an empty string, a null, `"unknown"` or `0`, and not a value that describes the automation host or another process instead of the application — the host's or the build's architecture, the account the automation runs as, or the like. A plausible wrong answer is worse than a missing one, because nothing distinguishes it from a real one. The presence of one process attribute SHALL NOT imply the presence of another.
-
-An application node SHALL report only the process it was created for. Once that process has ended, or its process ID belongs to another process, the node SHALL report no process attribute in the `app` namespace.
+An attribute that cannot be determined SHALL be absent. It SHALL NOT be answered with a substituted value: not an empty string, a null, `"unknown"` or `0`. The presence of one process attribute SHALL NOT imply the presence of another.
 
 #### Scenario: An unreadable process carries no substituted attributes
 
@@ -50,12 +52,27 @@ An application node SHALL report only the process it was created for. Once that 
 - **THEN** every process attribute that could not be read SHALL be missing from the listing, and none SHALL be present with an empty string, a null, `"unknown"` or `0`
 - **NOTE** Real provider only.
 
+#### Scenario: An application's self-description does not replace a process attribute
+
+- **GIVEN** a Java application started with `-Duser.name=someone-else` under the account `A`
+- **WHEN** `@app:UserName` is read on its application node
+- **THEN** it SHALL name the account `A`, never `someone-else`
+- **NOTE** Real provider only. Process attributes describe the process as the platform knows it; a value an application states about itself is not a source for them.
+
+### Requirement: Listing a node's attributes and testing for one agree
+
+Enumerating a node's attributes and testing for one by name SHALL agree: `[@app:CommandLine]` is true exactly when the command line is listed.
+
 #### Scenario: Listing and predicate agree for a missing attribute
 
 - **GIVEN** an application node whose command line cannot be read while its process name can
 - **WHEN** the node's attributes are listed, and `[@app:CommandLine]` and `[@app:ProcessName]` are evaluated on it
 - **THEN** the listing SHALL contain `ProcessName` but not `CommandLine`, `[@app:CommandLine]` SHALL be false, and `[@app:ProcessName]` SHALL be true
 - **NOTE** Verifiable with the mock once its application nodes model process attributes; otherwise real provider only.
+
+### Requirement: A missing process attribute is not filled in from the host or another process
+
+An attribute that cannot be determined SHALL NOT be answered with a value that describes the automation host or another process instead of the application — the host's or the build's architecture, the account the automation runs as, or the like. A plausible wrong answer is worse than a missing one, because nothing distinguishes it from a real one.
 
 #### Scenario: An architecture that cannot be read is absent, not the host's
 
@@ -64,12 +81,9 @@ An application node SHALL report only the process it was created for. Once that 
 - **THEN** it SHALL be absent, and SHALL NOT be the architecture of the machine the runtime runs on or the one the runtime was built for
 - **NOTE** Real provider only.
 
-#### Scenario: An application's self-description does not replace a process attribute
+### Requirement: An application node reports only the process it was created for
 
-- **GIVEN** a Java application started with `-Duser.name=someone-else` under the account `A`
-- **WHEN** `@app:UserName` is read on its application node
-- **THEN** it SHALL name the account `A`, never `someone-else`
-- **NOTE** Real provider only. Process attributes describe the process as the platform knows it; a value an application states about itself is not a source for them.
+An application node SHALL report only the process it was created for. Once that process has ended, or its process ID belongs to another process, the node SHALL report no process attribute in the `app` namespace.
 
 #### Scenario: An application node whose process has ended reports no process attributes
 
@@ -98,15 +112,10 @@ An application node SHALL report only the process it was created for. Once that 
 
 ### Requirement: Each process attribute has one value format
 
-A present process attribute SHALL have exactly this form, whichever provider reports it:
+A present process attribute SHALL have exactly the form given for it here or in the requirements that follow, whichever provider reports it:
 
 - **`ProcessId`**: a positive integer.
-- **`ProcessName`**: the file name of the executable the process runs, without its directory and without the extension the platform gives executables (`.exe` on Windows). Examples: `javaw`, `python3.12`.
-- **`ExecutablePath`**: the absolute path of that executable, as the process's own platform presents it.
-- **`CommandLine`**: one string. On Windows it is the command line the process was started with, verbatim, quoting included. On Linux and macOS it is the process's arguments joined by single spaces, the way `ps` shows them.
-- **`UserName`**: the account the process runs as, in the platform's form. On Windows that is `DOMAIN\user`, with the computer name as the domain for a local account. On Linux and macOS it is the login name.
 - **`StartTime`**: the moment the process was created, as an ISO-8601 UTC string to the second, `YYYY-MM-DDTHH:MM:SSZ`, without fractional seconds.
-- **`Architecture`**: one of `x86`, `x64`, `arm`, `arm64`. It names the architecture the process's code runs as: a 32-bit process on a 64-bit system reports its 32-bit architecture, and a process the platform runs under emulation reports the emulated architecture. Windows classifies an ARM64EC process as x64-compatible, and it reports `x64`. An architecture outside this list, or one the platform cannot tell, is absent. The list is extended by a change to this specification when a supported platform needs another value.
 
 #### Scenario: The start time has one format on every provider
 
@@ -114,6 +123,27 @@ A present process attribute SHALL have exactly this form, whichever provider rep
 - **WHEN** `@app:StartTime` is read
 - **THEN** it SHALL match `YYYY-MM-DDTHH:MM:SSZ` exactly, and SHALL be the platform's record of the process's creation time in UTC, to the second
 - **NOTE** Real provider per platform.
+
+### Requirement: The process name and the executable path name the executable the process runs
+
+A present `ProcessName` or `ExecutablePath` SHALL have exactly this form, whichever provider reports it:
+
+- **`ProcessName`**: the file name of the executable the process runs, without its directory and without the extension the platform gives executables (`.exe` on Windows). Examples: `javaw`, `python3.12`.
+- **`ExecutablePath`**: the absolute path of that executable, as the process's own platform presents it.
+
+#### Scenario: A Java application reports its process, not its main class
+
+- **GIVEN** a Java application whose application node is built from the in-JVM agent, launched through `javaw.exe` with the main class `com.example.App`
+- **WHEN** `@app:ProcessName` and `@app:ExecutablePath` are read
+- **THEN** `@app:ProcessName` SHALL be `javaw` and `@app:ExecutablePath` SHALL be the path of that `javaw.exe`, while the main class MAY remain the node's display name
+- **NOTE** Real provider only, Windows.
+
+### Requirement: The command line and the user name take the platform's form
+
+A present `CommandLine` or `UserName` SHALL have exactly this form, whichever provider reports it:
+
+- **`CommandLine`**: one string; on Windows the command line the process was started with, verbatim, quoting included; on Linux and macOS the process's arguments joined by single spaces, as `ps` shows them.
+- **`UserName`**: the account the process runs as, in the platform's form: on Windows `DOMAIN\user`, with the computer name as the domain for a local account; on Linux and macOS the login name.
 
 #### Scenario: A Windows process owned by a local account names the computer as its domain
 
@@ -129,6 +159,10 @@ A present process attribute SHALL have exactly this form, whichever provider rep
 - **THEN** it SHALL contain `"C:\My Files\input.txt"` with its quotes, exactly as the process was started
 - **NOTE** Real provider only, Windows.
 
+### Requirement: The architecture is the one the process's code runs as
+
+A present `Architecture` SHALL be one of `x86`, `x64`, `arm`, `arm64`, whichever provider reports it, naming the architecture the process's code runs as: the 32-bit one for a 32-bit process on a 64-bit system, the emulated one under emulation, and `x64` for an ARM64EC process, which Windows classifies as x64-compatible. An architecture outside this list, or one the platform cannot tell, is absent. When a supported platform needs another value, a change to this specification adds it to the list.
+
 #### Scenario: A 32-bit process on 64-bit Windows reports its own architecture
 
 - **GIVEN** a 32-bit application running on 64-bit Windows
@@ -136,20 +170,13 @@ A present process attribute SHALL have exactly this form, whichever provider rep
 - **THEN** it SHALL be `x86`
 - **NOTE** Real provider only, Windows. The lane builds its own 32-bit application; no application that ships with Windows is used.
 
-#### Scenario: A Java application reports its process, not its main class
-
-- **GIVEN** a Java application whose application node is built from the in-JVM agent, launched through `javaw.exe` with the main class `com.example.App`
-- **WHEN** `@app:ProcessName` and `@app:ExecutablePath` are read
-- **THEN** `@app:ProcessName` SHALL be `javaw` and `@app:ExecutablePath` SHALL be the path of that `javaw.exe`, while the main class MAY remain the node's display name
-- **NOTE** Real provider only, Windows.
-
 ### Requirement: Each platform reports the process attributes it has a source for
 
-A provider SHALL report a process attribute only where its platform has a source that describes the process itself, and every provider on one platform SHALL report the same value for the same process:
+A provider SHALL report a process attribute only where its platform has a source describing the process itself:
 
 - **Windows** supplies all seven attributes.
-- **Linux** supplies `ProcessId`, `ProcessName`, `ExecutablePath`, `CommandLine`, `UserName` and `StartTime`. It does not supply `Architecture`: Linux keeps no architecture per process. Which process ID an AT-SPI application reports, and when the process table may be read at all, is specified by `sidecar-deployment`.
-- **macOS** supplies none, because its provider builds no application nodes. When it does, it reports the attributes its platform has a source for, under this specification.
+- **Linux** supplies all but `Architecture`; `sidecar-deployment` specifies which process ID an AT-SPI application reports, and when the process table may be read at all.
+- **macOS** supplies none, because its provider builds no application nodes; once it does, it reports those its platform has a source for, under this specification.
 
 #### Scenario: A Linux application carries no architecture
 
@@ -157,6 +184,10 @@ A provider SHALL report a process attribute only where its platform has a source
 - **WHEN** its application node's attributes are listed
 - **THEN** `ProcessName`, `ExecutablePath`, `CommandLine`, `UserName` and `StartTime` SHALL be present, and `Architecture` SHALL be absent
 - **NOTE** Real provider only, Linux.
+
+### Requirement: Providers on one platform report the same value for the same process
+
+Every provider on one platform SHALL report the same value for the same process.
 
 #### Scenario: Two providers report the same process identically
 

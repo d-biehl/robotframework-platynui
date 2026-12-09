@@ -38,7 +38,7 @@ The synthetic `ApplicationNode` of the windows-uia provider SHALL expose `contro
 - **THEN** they include `control:Technology` = `UIAutomation` and a `control:SupportedPatterns` attribute
 
 ### Requirement: Focusable is gated on keyboard focusability
-The windows-uia provider SHALL advertise the `Focusable` pattern and return its action according to the UIA `IsKeyboardFocusable` property, taking an explicit value at face value. Because that property's documented default value is `FALSE`, an unimplemented property is indistinguishable from a denial through the plain accessor; the provider SHALL therefore read it in a way that separates the two (`ignoreDefaultValue`) and SHALL NOT treat a missing value as a denial. When no value is supplied, a top-level window SHALL keep advertising `Focusable`, while an element deeper in the tree SHALL not.
+The windows-uia provider SHALL advertise the `Focusable` pattern and return its action according to UIA's `IsKeyboardFocusable`, taking an explicit value at face value. Since its documented default is `FALSE`, the plain accessor cannot tell an unimplemented property from a denial; the provider SHALL read it so the two differ (`ignoreDefaultValue`) and SHALL NOT treat a missing value as a denial. Without a value, a top-level window SHALL keep advertising `Focusable`; an inner element SHALL not.
 
 #### Scenario: Non-focusable element
 - **WHEN** an element reports `IsKeyboardFocusable` = false (e.g. a static text label)

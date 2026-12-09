@@ -23,7 +23,7 @@ Every element of the Inspector's header area (menu bar, toolbar, search row) SHA
 
 ### Requirement: The toolbar hosts the primary actions
 
-The Inspector SHALL show a toolbar directly below the menu bar containing, in order: the Pick Element toggle, Refresh Node, Refresh Subtree, and Highlight Node buttons, and — right-aligned — an Always-on-Top toggle. The node actions (Refresh Node, Refresh Subtree, Highlight Node) SHALL be disabled while no tree node is selected and enabled while one is. The Pick Element toggle SHALL be disabled where live picking is unsupported. All of these actions SHALL remain reachable through the menu bar as well.
+The Inspector SHALL show a toolbar directly below the menu bar containing, in order: the Pick Element toggle, Refresh Node, Refresh Subtree, and Highlight Node buttons, and — right-aligned — an Always-on-Top toggle. These three node-action buttons SHALL be disabled while no tree node is selected and enabled while one is. The Pick Element toggle SHALL be disabled where live picking is unsupported. All of these actions SHALL remain reachable through the menu bar as well.
 
 #### Scenario: Node actions disabled without a selection
 
@@ -76,7 +76,7 @@ The Inspector SHALL support two toolbar display styles — icons only (the defau
 
 ### Requirement: Toolbar controls expose stable element IDs and mode-independent accessible names
 
-Every toolbar control SHALL expose a stable element ID, queryable as the provider-independent common `@Id` attribute (backed by AccessKit `author_id`, surfacing as UIA `AutomationId` on Windows and AT-SPI `AccessibleId` on Linux). IDs SHALL be identical in both display styles and SHALL NOT change when a control's visible label or icon changes. In addition, every toolbar control SHALL expose a human-readable accessible name equal to its action name, identical in both display styles, and SHALL show a hover tooltip stating the action name and, where one exists, its keyboard shortcut.
+Every toolbar control SHALL expose a stable element ID, queryable as the provider-independent common `@Id` attribute (backed by AccessKit `author_id`; UIA `AutomationId`, AT-SPI `AccessibleId`), and a human-readable accessible name equal to its action name. Both SHALL be identical in both display styles, and the ID SHALL NOT change when the control's visible label or icon changes. Each control SHALL show a hover tooltip stating the action name and, where one exists, its keyboard shortcut.
 
 #### Scenario: Buttons resolvable by ID in icons-only mode
 

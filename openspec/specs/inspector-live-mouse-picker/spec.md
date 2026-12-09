@@ -27,7 +27,7 @@ The Inspector SHALL provide an explicit on/off toggle that arms and disarms live
 
 ### Requirement: While armed, holding the configured modifier combination picks the element under the cursor
 
-While the picker is armed and the user holds the configured activation modifier combination (default Ctrl+Alt+Shift), the Inspector SHALL continuously resolve the UI element under the mouse cursor and make it the selected node in the tree, revealing it (expanding ancestors as needed), showing its attributes, and highlighting it on screen. Selection SHALL update as the cursor moves so that the currently-highlighted element always corresponds to the element under the pointer. When the modifier combination is released, picking SHALL stop and the last-picked element SHALL remain selected. Picking is a held-modifier state, evaluated continuously; it is not a one-shot key press.
+While the picker is armed and the user holds the configured activation modifier combination (default Ctrl+Alt+Shift), the Inspector SHALL continuously resolve the UI element under the mouse cursor and make it the selected tree node, revealing it (expanding ancestors as needed), showing its attributes, and highlighting it on screen. Selection SHALL follow the cursor so that the highlighted element is always the one under the pointer. Picking is a held-modifier state, not a one-shot key press.
 
 #### Scenario: Element under the cursor becomes selected while held
 
@@ -39,6 +39,15 @@ While the picker is armed and the user holds the configured activation modifier 
 - **WHEN** the user keeps the combination held and moves the mouse from one control to another
 - **THEN** the selected/highlighted element SHALL update to the control now under the cursor
 
+#### Scenario: Pointing at empty space makes no spurious selection
+
+- **WHEN** picking is active and the cursor is over a location where hit-test resolves no element
+- **THEN** the current selection SHALL be left unchanged rather than cleared or moved to an arbitrary node
+
+### Requirement: Picking stops when the modifier combination is released
+
+When the modifier combination is released, picking SHALL stop and the last-picked element SHALL remain selected.
+
 #### Scenario: Releasing the modifiers stops picking and keeps the last pick
 
 - **WHEN** the user releases any modifier of the configured combination
@@ -48,11 +57,6 @@ While the picker is armed and the user holds the configured activation modifier 
 
 - **WHEN** an element resolution or tree reveal is still in progress and the user releases the modifiers (or disarms the toggle) before it completes
 - **THEN** the late result SHALL be discarded and SHALL NOT move the selection after picking has stopped
-
-#### Scenario: Pointing at empty space makes no spurious selection
-
-- **WHEN** picking is active and the cursor is over a location where hit-test resolves no element
-- **THEN** the current selection SHALL be left unchanged rather than cleared or moved to an arbitrary node
 
 ### Requirement: The activation modifier combination is configurable
 
@@ -89,7 +93,7 @@ The picker SHALL drive the Inspector's existing reveal-and-select path (which wa
 
 ### Requirement: The picker never selects its own overlay or window
 
-The picker's own highlight overlay SHALL NOT be resolvable by the hit-test — it MUST be excluded from picking (e.g. rendered click/hit-through, or filtered from the result) so that moving the cursor over the highlighted region continues to resolve the target element beneath, not the overlay. Picking SHALL NOT get "stuck" selecting the highlight. Resolving a point over the Inspector's own window SHALL behave deterministically: it SHALL either resolve the Inspector's own controls or resolve nothing, and SHALL NOT produce flicker or a feedback loop.
+The picker's own highlight overlay SHALL NOT be resolvable by the hit-test — it MUST be excluded from picking (e.g. rendered click/hit-through, or filtered from the result) so that the cursor over the highlighted region keeps resolving the target element beneath, not the overlay; picking SHALL NOT get "stuck" selecting the highlight. A point over the Inspector's own window SHALL resolve deterministically — to the Inspector's own controls or to nothing — without flicker or a feedback loop.
 
 #### Scenario: The highlight overlay is not picked
 
@@ -125,7 +129,7 @@ The Inspector SHALL treat live picking as available only when the active platfor
 
 ### Requirement: Modifier state is read per platform without a global hotkey registration
 
-While armed, the Inspector SHALL determine whether the configured activation combination is held by reading the current modifier state each tick, not by registering a system global hotkey. On X11 the modifier state SHALL be taken from the same pointer query used to read the cursor position; on Windows it SHALL be read via the asynchronous key-state API; in the PlatynUI test compositor it SHALL be reported over the compositor control protocol alongside the pointer position. This reading is internal to the Inspector and SHALL NOT require a new shared core/platform capability trait.
+While armed, the Inspector SHALL determine whether the configured combination is held by reading the modifier state each tick, not via a system global hotkey. On X11 it SHALL come from the same pointer query as the cursor position; on Windows from the asynchronous key-state API; the PlatynUI test compositor SHALL report it over its control protocol alongside the pointer position. This reading is internal to the Inspector and SHALL NOT require a new shared core/platform capability trait.
 
 #### Scenario: Modifier state is observed while the Inspector is not focused
 

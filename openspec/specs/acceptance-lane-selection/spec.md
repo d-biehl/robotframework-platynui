@@ -67,7 +67,7 @@ A test that needs operations only a window manager provides, such as minimizing,
 - **THEN** it carries the identical longname in all three, so a longname taken from one selection selects that test under any other
 
 ### Requirement: Lane profiles establish their session
-The lane profile SHALL be the entry point of an acceptance run: selecting it SHALL select both the suites (via the platform-tag excludes) and the session they need. Each Linux lane profile in `robot.toml` (`real-x11`, `real-x11-bare`, `real-wayland`) SHALL therefore carry a `wrapper` command prefix that establishes its session — for `real-x11-bare` an X11 session in which no window manager runs — and RobotCode SHALL execute the run through it. `scripts/platynui-robot-session.sh` SHALL be the tail of that wrapper chain: it prepares the environment (accessibility bus, fixture builds, fixture hand-over variables) and executes the RobotCode command line appended to it in the foreground with stdio passed through and its exit code propagated. It SHALL NOT choose a profile itself and SHALL NOT be invoked directly. The Windows acceptance recipe, which establishes no isolated session, SHALL keep defaulting to `real-windows`.
+The lane profile SHALL be the entry point of an acceptance run: selecting it SHALL select both the suites (via the platform-tag excludes) and their session. Each Linux lane profile (`real-x11`, `real-x11-bare`, `real-wayland`) SHALL therefore carry a `wrapper` command prefix establishing its session (for `real-x11-bare`, one without a window manager), and RobotCode SHALL execute the run through it. The Windows acceptance recipe, establishing no isolated session, SHALL default to `real-windows`.
 
 #### Scenario: Selecting the lane profile establishes its session
 - **GIVEN** the project root as the working directory
@@ -101,22 +101,28 @@ The lane profile SHALL be the entry point of an acceptance run: selecting it SHA
 - **WHEN** an acceptance run is started from inside that session
 - **THEN** it executes in the existing session and no second session is created
 
-#### Scenario: The session script refuses a bare invocation
-- **WHEN** `scripts/platynui-robot-session.sh` is executed with no appended command
-- **THEN** it exits non-zero with a message naming the profile-based command to use instead, rather than guessing a profile or a session
-
 #### Scenario: An environment without wrapper support cannot run the lane silently
 - **GIVEN** the project's declared Python dependencies
 - **WHEN** the environment is resolved
 - **THEN** a RobotCode version that ignores `wrapper` is excluded, so no lane can run without its session while reporting a normal result
 
+### Requirement: The session script is the tail of the lane wrapper chain
+`scripts/platynui-robot-session.sh` SHALL be the tail of the lane profiles' wrapper chain: it prepares the environment (accessibility bus, fixture builds, fixture hand-over variables) and executes the RobotCode command line appended to it in the foreground with stdio passed through and its exit code propagated. It SHALL NOT choose a profile itself and SHALL NOT be invoked directly.
+
+#### Scenario: The session script refuses a bare invocation
+- **WHEN** `scripts/platynui-robot-session.sh` is executed with no appended command
+- **THEN** it exits non-zero with a message naming the profile-based command to use instead, rather than guessing a profile or a session
+
 ### Requirement: Runtime-only prerequisites fail, they do not skip
-When an acceptance suite has a prerequisite that genuinely cannot be known before the run (a fixture binary, a launcher), its prerequisite check SHALL fail the suite with an actionable message naming the fixing command — it SHALL NOT skip. A selected suite that cannot run is a defect of the lane setup. The single exception remains the fixture blueprint's documented technology limitation (capability `test-app-blueprint`): a shared catalog test a technology's bridge provably cannot satisfy SHALL stay an explicitly skipped test with a message naming the limitation and its tracking location — that skip is deterministic per lane and machine-independent, unlike the environment and prerequisite conditions this capability bans from skipping.
+When an acceptance suite has a prerequisite that genuinely cannot be known before the run (a fixture binary, a launcher), its prerequisite check SHALL fail the suite with an actionable message naming the fixing command — it SHALL NOT skip. A selected suite that cannot run is a defect of the lane setup.
 
 #### Scenario: Missing fixture is a red failure with guidance
 - **GIVEN** a lane selected a suite whose fixture is absent
 - **WHEN** the suite's prerequisite check runs
 - **THEN** the suite fails (not skips) with a message naming the `just` recipe that provisions the fixture
+
+### Requirement: A documented technology limitation stays an explicit skip
+The single exception to failing instead of skipping remains the fixture blueprint's documented technology limitation (capability `test-app-blueprint`): a shared catalog test a technology's bridge provably cannot satisfy SHALL stay an explicitly skipped test with a message naming the limitation and its tracking location — that skip is deterministic per lane and machine-independent, unlike the environment and prerequisite conditions this capability bans from skipping.
 
 #### Scenario: Documented technology limitation stays a skip
 - **GIVEN** a shared catalog test that a technology's accessibility bridge provably cannot satisfy
