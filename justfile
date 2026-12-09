@@ -426,7 +426,7 @@ test-all: test test-python
 # provider against the test apps there. Each recipe rebuilds the non-mock
 # native module first (a mock-provider build would silently resolve the built-in
 # mock tree instead). Robot Framework launches the app instance(s) itself. Each
-# recipe runs its lane profile (`real-wayland`, `real-x11`, `real-windows`), which
+# recipe runs its lane profile (`real-wayland`, `real-x11`, `real-x11-bare`, `real-windows`), which
 # excludes foreign `platform:*` tags — see robot.toml. On Linux the profile's
 # `wrapper` brings the session up and extra ARGS are appended to
 # `robotcode --profile … run`; on Windows they replace the default command.
@@ -438,16 +438,16 @@ test-all: test test-python
 
 # The compositor lane runs first; like any `just` dependency chain, a failing lane stops
 # the run, so the X11 lane only runs once the compositor lane has passed.
-# Run the egui acceptance lane on this OS (Linux: compositor, X11, and X11 without a
+# Run the acceptance lanes on this OS (Linux: compositor, X11, and X11 without a
 # window manager). Honors headless.
 [linux]
 test-acceptance: test-acceptance-compositor test-acceptance-x11 test-acceptance-x11-bare
 
-# Run the egui acceptance lane on this OS (Windows: the real desktop).
+# Run the acceptance lane on this OS (Windows: the real desktop).
 [windows]
 test-acceptance: test-acceptance-windows
 
-# Run the egui acceptance lane under the PlatynUI Wayland compositor.
+# Run the acceptance lane under the PlatynUI Wayland compositor.
 # The session comes from the profile's `wrapper` (robot.toml) — robotcode brings
 # the compositor session up around the run itself, so this is a plain robotcode
 # invocation and the same command works from the IDE or the debugger.
@@ -455,7 +455,7 @@ test-acceptance: test-acceptance-windows
 test-acceptance-compositor *ARGS: build-native
     {{ if headless == "true" { "PLATYNUI_BACKEND=headless " } else { "" } }}uv run robotcode --profile real-wayland run {{ ARGS }}
 
-# Run the egui acceptance lane under an isolated X11 session (Xephyr; Xvfb when headless).
+# Run the acceptance lane under an isolated X11 session (Xephyr; Xvfb when headless).
 [linux]
 test-acceptance-x11 *ARGS: build-native
     {{ if headless == "true" { "PLATYNUI_BACKEND=headless " } else { "" } }}uv run robotcode --profile real-x11 run {{ ARGS }}

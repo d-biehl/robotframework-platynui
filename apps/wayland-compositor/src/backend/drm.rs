@@ -24,8 +24,6 @@
 //!
 //! For environments without a dedicated GPU, set `LIBGL_ALWAYS_SOFTWARE=1` to
 //! use Mesa's software renderer (llvmpipe).
-//!
-//! Requires the `backend-drm` Cargo feature.
 
 use std::collections::HashMap;
 use std::path::Path;

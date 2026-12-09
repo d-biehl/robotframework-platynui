@@ -1,7 +1,7 @@
 *** Settings ***
 Documentation       GTK 3 acceptance suites — they drive the REAL platform runtime against
 ...                 apps/test-app-gtk3 (a blueprint fixture, dev-docs/testing-strategy.md §5.1)
-...                 through GTK 3's ATK bridge to AT-SPI, on both Linux lanes.
+...                 through GTK 3's ATK bridge to AT-SPI, on all three Linux lanes.
 ...
 ...                 BUILD REQUIREMENT: the native module must be built WITHOUT the mock-provider
 ...                 feature (``just build-native``). A mock-provider build makes ``Runtime()``

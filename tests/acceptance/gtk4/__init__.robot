@@ -1,7 +1,7 @@
 *** Settings ***
 Documentation       GTK 4 acceptance suites — they drive the REAL platform runtime against
 ...                 apps/test-app-gtk4 (a blueprint fixture, dev-docs/testing-strategy.md §5.1)
-...                 through GTK 4's own AT-SPI implementation, on both Linux lanes.
+...                 through GTK 4's own AT-SPI implementation, on all three Linux lanes.
 ...
 ...                 BUILD REQUIREMENT: the native module must be built WITHOUT the mock-provider
 ...                 feature (``just build-native``). A mock-provider build makes ``Runtime()``

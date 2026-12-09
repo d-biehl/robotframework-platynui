@@ -18,10 +18,10 @@ Documentation       Qt Quick/QML acceptance suites — they drive the REAL platf
 ...                 spawns Python as a child whose PID differs from uv's and would
 ...                 break the ``@ProcessId`` window pinning).
 ...
-...                 catalog.robot is the thin onboarding suite over the shared
-...                 catalog keywords (tests/acceptance/resources/catalog.resource);
-...                 the other suites cover QML-specific behavior (popup modes, the
-...                 in-scene modal dialog, the custom-controls chapter).
+...                 catalog.robot is the blueprint's canonical catalog test set,
+...                 written directly against PlatynUI.BareMetal; the other suites
+...                 cover QML-specific behavior (popup modes, the in-scene modal
+...                 dialog, the custom-controls chapter).
 ...
 ...                 All tests here are tagged ``acceptance`` (the test level) and
 ...                 ``real`` (the build requirement) so the run matches the build. This top-level suite launches nothing: each child suite

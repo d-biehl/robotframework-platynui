@@ -211,7 +211,7 @@ pub enum Backend {
     /// Nested compositor in a winit window (for development).
     Winit,
     /// Direct hardware rendering on a TTY (DRM/KMS + libinput).
-    /// Requires the `backend-drm` feature.
+    /// Must be started from a real TTY, not from inside another graphical session.
     Drm,
 }
 
