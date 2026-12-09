@@ -65,5 +65,5 @@ Test-first: group 1 writes the tests from the spec scenarios, and each of them f
 ## Workflow follow-up
 
 - Checked on 2026-12-09 against robotframework-jsonrpcremote with `add-remote-object-references` and `add-class-defined-forms`, its server started with `--no-pickles`: `Get Pointer Position` and `${attr.value}` of `@Bounds` arrive as values, and `Set Root` works.
-- With `add-remote-object-access` of robotframework-jsonrpcremote, check that two queries of one element are equal remotely.
-- Archive the change after review.
+- Checked on 2026-12-09 against robotframework-jsonrpcremote with `add-remote-object-access`, with and without pickles: two queries of one element are equal remotely, with the same hash, and the attributes, methods, `IF` and `FOR` of elements give what they give locally.
+- Archived after review on 2026-12-09.
